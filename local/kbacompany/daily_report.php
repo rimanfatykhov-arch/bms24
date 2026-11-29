@@ -260,7 +260,7 @@ if ($tab === 'review') {
                 // R4: every current employee for one day (read-only); filters are typed GET parameters.
                 echo reportui::team($uuid, team::day($uuid, $actor, $day, optional_param('scope', '', PARAM_ALPHA),
                     optional_param('unit', '', PARAM_ALPHANUMEXT), optional_param('status', '', PARAM_ALPHA),
-                    optional_param('page', 0, PARAM_INT)), $queues);
+                    optional_param('page', 0, PARAM_INT), optional_param('due', '', PARAM_ALPHA)), $queues);
             } else {
                 echo reportui::queue($uuid, review::queue($uuid, $actor, $queue, optional_param('page', 0, PARAM_INT)),
                     $queues);
@@ -308,11 +308,31 @@ if ($enabled) {
     $future = strcmp($day, business_date_service::day()) > 0;
     $view = $future ? null : store::view($uuid, $actor, $day);
     $report = $view['report'] ?? null;
+    $owndue = 'neutral';
     echo html_writer::start_tag('section', ['class' => 'bms-dailyreport mb-4', 'aria-labelledby' => 'dailyreport-own']);
     echo $OUTPUT->heading(s(get_string('dailyreports_own_heading', 'local_kbacompany')) . ' ' .
         reportui::status_badge($report ? (string)$report->status : 'none'), 2, '', 'dailyreport-own');
     if ($error !== '') {
         echo html_writer::div(s($error), 'alert alert-danger', ['role' => 'alert']);
+    }
+    if (!$future) {
+        // R5b (K3): the author's own deadline for this day, only while the company reporting calendar is on. Lateness
+        // then follows the deadline and the first submitted version instead of the report day.
+        $companykey = company_context_service::normalise_uuid($uuid);
+        $reason = calendar::requirement($companykey, $actor, $day)['reason'];
+        $deadline = $reason === 'workday' ? calendar::deadline($companykey, $day, core_date::get_user_timezone()) : 0;
+        $firstsent = 0;
+        foreach ($view['versions'] ?? [] as $version) {
+            $sentat = (int)$version->submittedat;
+            if ($sentat > 0 && ($firstsent === 0 || $sentat < $firstsent)) {
+                $firstsent = $sentat;
+            }
+        }
+        $owndue = calendar::due($reason, $firstsent, $deadline, time());
+        echo reportui::own_due($owndue, $deadline);
+        if ($owndue !== 'neutral') {
+            $view['late'] = $owndue === 'late';
+        }
     }
     $formopen = false;
     if ($future) {
@@ -347,7 +367,8 @@ if ($enabled) {
             echo $OUTPUT->heading(s(get_string('dailyreports_versions_previous', 'local_kbacompany')), 3);
         }
         echo reportui::version($uuid, $actor, $version, $view['links'][$version->uuid] ?? [], $reviewer,
-            $i === 0 && $view['late'], $view['reviews'][$version->uuid] ?? [], $view['copies'][$version->uuid] ?? []);
+            $i === 0 && $view['late'], $view['reviews'][$version->uuid] ?? [], $view['copies'][$version->uuid] ?? [],
+            $owndue !== 'neutral');
     }
     if ($report && !$view['draft']) {
         $current = $view['versions'][0] ?? null;
