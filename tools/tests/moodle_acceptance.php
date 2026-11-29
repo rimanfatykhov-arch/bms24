@@ -533,6 +533,8 @@ if ($fresh) {
             'daily_report_summary_service_test',
             // R5a: reporting calendar, exceptions, absences (owner decisions K1-K6).
             'daily_report_calendar_service_test',
+            // R5b: due states, "due by" and the schedule filter (owner decisions K3, K5).
+            'daily_report_due_test',
             // BMOS-A1.1 registries, principal context and deny-by-default permission (A0_09 §3).
             'bmos_registry_test'];
     }

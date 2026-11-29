@@ -146,10 +146,18 @@ def check(root=ROOT):
     # See docs/reconcile/terminology-cascade-std-source-preservation.json (line-by-line before/after).
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'e0d49c73c41b137f6d6927eda8afc128c30a0b30ac5917c24a443f201ca9bf47'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '07df4610a4549fe8a08b92107cdefb480796e15fe40ee371a4e36c2286cfa0e4'
-    # BMOS-A1.1 (A0 PASS 68b1dd0): bmos_* RU/EN block after the R5a block, over the #187 terminology; registries default off.
+    # FIN-W2 Finance workspace (owner task 2026-11-24): financews_* RU/EN block after the terminology update (#187); read-only, default off.
+    # See docs/finance/FIN_W2_FINANCE_WORKSPACE.md.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '2d98947bc7704184d2a31887380d087f6266449f9ef3c8d813b6234096ad804e'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6b60dd6f8a4b278fe9027d05790304ba708e7addbd3ea8a35ce403910b6cda19'
+    # Daily reports R5b (owner decisions K3, K5, 24.11.2026): append the due-state block after FIN-W2 (#186 over #187).
+    # See docs/reconcile/daily-reports-r5b-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8'
+    # BMOS-A1.1 (A0 PASS 68b1dd0): bmos_* RU/EN block after the R5b block (over FIN-W2 and the #187 terminology); registries default off.
     # See docs/reconcile/bmos-a11-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '144c747a7c6a5249e99ac19c0cc5a0d89d74549a0654e374a9d874427301165e'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '4c60cc583fbd2219f2e03c4c5f460305dde17d2af3ea379d113e8b1cd537abc5'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'b212ee519c505827e78753fad804e761a3da321bd868e6543b3344c620b41637'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'b20b6c7e79040c030b9ec444e52f084bd1bf850fb4586ba6cca9c9fda32fa1d3'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():

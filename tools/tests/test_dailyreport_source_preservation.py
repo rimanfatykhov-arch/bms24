@@ -78,11 +78,6 @@ R3_KEYS=[b'communication_object_dailyreport',b'dailyreports_discussion_title',b'
          b'dailyreports_discussion_note',b'dailyreports_discussion_empty',b'dailyreports_discussion_readonly',
          b'dailyreports_discussion_empty_message',b'dailyreports_discussion_files']
 OFFICE_MARKER=b'\n// DOC-W2 Office workspace (2026-11-24): read-only overview over existing documents, approvals and decisions.\n'
-BMOS_MARKER=(b'\n// BMOS-A1.1 (2026-11-28): work principal, grant and position occupancy registries behind '
-             b'local_kbacompany/bmos_enabled (default off).\n')
-_BMOS=json.loads((ROOT/'docs/reconcile/bmos-a11-source-preservation.json').read_text(encoding='utf-8'))
-BMOS_BEFORE={lang:next(r['before_sha256_lf'] for r in _BMOS['files']
-                       if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php') for lang in ('en','ru')}
 _OFFICE=json.loads((ROOT/'docs/reconcile/office-workspace-doc-w2-source-preservation.json').read_text(encoding='utf-8'))
 OFFICE_BEFORE={lang:next(r['before_sha256_lf'] for r in _OFFICE['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
                for lang in ('en','ru')}
@@ -90,6 +85,20 @@ R5A_MARKER=b'\n// Daily reports R5a (2026-11-24): reporting calendar and absence
 _R5A=json.loads((ROOT/'docs/reconcile/daily-reports-r5a-source-preservation.json').read_text(encoding='utf-8'))
 R5A_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5A['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+FINANCE_MARKER=b'\n// FIN-W2 Finance workspace (2026-11-24): read-only overview over existing financial model, budgets and resource gates.\n'
+_FINANCE=json.loads((ROOT/'docs/reconcile/finance-workspace-fin-w2-source-preservation.json').read_text(encoding='utf-8'))
+FINANCE_BEFORE={lang:next(r['before_sha256_lf'] for r in _FINANCE['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+                for lang in ('en','ru')}
+R5B_MARKER=b'\n// Daily reports R5b (2026-11-24): due states and "due by", owner decisions K3 and K5.\n'
+R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyreports_due_expected',b'dailyreports_due_missed',b'dailyreports_due_ontime',b'dailyreports_due_late',b'dailyreports_due_filter',b'dailyreports_due_all',b'dailyreports_due_counts',b'dailyreports_due_by',b'dailyreports_due_own_missed',b'dailyreports_due_own_notrequired']
+_R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
+R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+            for lang in ('en','ru')}
+BMOS_MARKER=(b'\n// BMOS-A1.1 (2026-11-28): work principal, grant and position occupancy registries behind '
+             b'local_kbacompany/bmos_enabled (default off).\n')
+_BMOS=json.loads((ROOT/'docs/reconcile/bmos-a11-source-preservation.json').read_text(encoding='utf-8'))
+BMOS_BEFORE={lang:next(r['before_sha256_lf'] for r in _BMOS['files']
+                       if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php') for lang in ('en','ru')}
 _R2=json.loads((ROOT/'docs/reconcile/daily-reports-r2-source-preservation.json').read_text(encoding='utf-8'))
 R2_AFTER={lang:next(r['after_sha256_lf'] for r in _R2['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
           for lang in ('en','ru')}
@@ -122,13 +131,11 @@ def lang_bytes(lang):
     """
     name=f'local/kbacompany/lang/{lang}/local_kbacompany.php'
     data=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
-    tail=b''
-    if BMOS_MARKER in data:
-        # BMOS-A1.1 appends its block over the reviewed #187 file: the prefix is exactly that file.
-        data,tail=data.split(BMOS_MARKER,1)
-        tail=BMOS_MARKER+tail
-        assert hashlib.sha256(data).hexdigest()==BMOS_BEFORE[lang],name
     row=next(r for r in _TER['files'] if r['path']==name)
+    # Blocks appended after #187 (FIN-W2) are not part of the terminology file: bind #187 to the prefix before them.
+    tail=b''
+    if FINANCE_MARKER in data:
+        data,tail=data.split(FINANCE_MARKER,1); tail=FINANCE_MARKER+tail
     assert hashlib.sha256(data).hexdigest()==row['after_sha256_lf'],name
     current=data.split(b'\n')
     for rep in row['line_replacements']:
@@ -202,17 +209,30 @@ class Preservation(unittest.TestCase):
                                             if R5A_MARKER in office:
                                                 # R5a follows the Office block: the published file is byte-identical up to the R5a marker.
                                                 office,r5a=office.split(R5A_MARKER)
-                                                if BMOS_MARKER in r5a:
-                                                    # BMOS-A1.1 follows R5a: the published R5a file is byte-identical up to the BMOS marker.
-                                                    r5a,bmos=r5a.split(BMOS_MARKER)
-                                                    # With #187 reverted, the prefix is the published R5a file.
-                                                    self.assertEqual(next(r['before_sha256_lf'] for r in _TER['files']
-                                                                          if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php'),
-                                                                     hashlib.sha256(data.split(BMOS_MARKER)[0]).hexdigest())
-                                                    bmoskeys=keys(bmos)
-                                                    self.assertEqual(14,len(bmoskeys));self.assertEqual(len(bmoskeys),len(set(bmoskeys)))
-                                                    self.assertTrue(all(k.startswith(b'bmos_') or k == b'kbacompany:managebmosgrants' for k in bmoskeys))
-                                                    self.assertFalse(set(bmoskeys)&set(keys(data.split(BMOS_MARKER)[0])))
+                                                if FINANCE_MARKER in r5a:
+                                                    # Everything up to the FIN-W2 Finance marker is the published file ending with the daily reports R5a block; its keys are new.
+                                                    r5a,finance=r5a.split(FINANCE_MARKER)
+                                                    raw=(ROOT/f'local/kbacompany/lang/{lang}/local_kbacompany.php').read_bytes().replace(b'\r\n',b'\n')
+                                                    if R5B_MARKER in finance:
+                                                        # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
+                                                        finance,r5b=finance.split(R5B_MARKER)
+                                                        if BMOS_MARKER in r5b:
+                                                            # BMOS-A1.1 follows R5b: the installed file (#187 + FIN-W2 + R5b) is byte-identical up to the BMOS marker.
+                                                            r5b,bmos=r5b.split(BMOS_MARKER)
+                                                            self.assertEqual(BMOS_BEFORE[lang],hashlib.sha256(raw.split(BMOS_MARKER)[0]).hexdigest())
+                                                            bmoskeys=keys(bmos)
+                                                            self.assertEqual(14,len(bmoskeys));self.assertEqual(len(bmoskeys),len(set(bmoskeys)))
+                                                            self.assertTrue(all(k.startswith(b'bmos_') or k == b'kbacompany:managebmosgrants' for k in bmoskeys))
+                                                            self.assertFalse(set(bmoskeys)&set(keys(data.split(BMOS_MARKER)[0])))
+                                                        self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
+                                                        self.assertEqual(R5B_KEYS,keys(r5b))
+                                                        self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
+                                                    # FIN-W2 is appended to the #187 file as installed (terminology applied).
+                                                    self.assertEqual(FINANCE_BEFORE[lang],hashlib.sha256(raw.split(FINANCE_MARKER)[0]).hexdigest())
+                                                    financekeys=keys(finance)
+                                                    self.assertEqual(83,len(financekeys));self.assertEqual(len(financekeys),len(set(financekeys)))
+                                                    self.assertTrue(all(k.startswith(b'financews_') for k in financekeys))
+                                                    self.assertFalse(set(financekeys)&set(keys(data.split(FINANCE_MARKER)[0])))
                                             # The R3 file is byte-identical up to the R5a marker.
                                             self.assertEqual(R5A_BEFORE[lang],hashlib.sha256(data.split(R5A_MARKER)[0]+b'\n').hexdigest())
                                             r5akeys=keys(r5a)
