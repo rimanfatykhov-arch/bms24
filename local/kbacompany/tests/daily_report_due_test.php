@@ -158,6 +158,13 @@ final class daily_report_due_test extends \advanced_testcase {
         $this->assertSame('notrequired', $rows[(int)$f['absent']->id]['due']);
         $this->assertSame(['neutral' => 0, 'notrequired' => 1, 'expected' => 0, 'missed' => 1, 'ontime' => 0, 'late' => 1],
             $list['duecounts']);
+        $teamhtml = reportui::team($f['company'], $list, ['pending', 'team']);
+        $version = $DB->get_record('local_kbacompany_dreportver', ['reportuuid' => $sent['reportuuid']], '*', MUST_EXIST);
+        $ownhtml = reportui::version($f['company'], (int)$f['employee']->id, $version, [], null, true, [], [], true);
+        foreach ([$teamhtml, $ownhtml] as $html) {
+            $this->assertStringContainsString(get_string('dailyreports_due_late', 'local_kbacompany'), $html);
+            $this->assertStringNotContainsString(get_string('dailyreports_late', 'local_kbacompany'), $html);
+        }
 
         // Lateness counts from the first submitted version: sent before the deadline means on time.
         $DB->set_field('local_kbacompany_dreportver', 'submittedat', $deadline - 60, ['reportuuid' => $sent['reportuuid']]);
