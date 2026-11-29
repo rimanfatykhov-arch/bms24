@@ -1,8 +1,10 @@
 name: CI-CANCEL-01 isolated runner proof
-on:
+'on':
   push:
-    branches: [test/ci-cancel-01-probe]
-    paths: [.github/workflows/ci-cancel-01-probe.yml]
+    branches:
+    - test/ci-cancel-01-probe
+    paths:
+    - .github/workflows/ci-cancel-01-probe.yml
 permissions:
   contents: read
 concurrency:
@@ -12,20 +14,38 @@ jobs:
   prerequisite:
     runs-on: ubuntu-22.04
     steps:
-      - run: echo "Synthetic prerequisite passed."
-  probe:
+    - run: echo "Synthetic prerequisite passed."
+  gate-evidence:
     name: CI-CANCEL-01 wait probe
+    needs:
+    - prerequisite
+    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
-    needs: [prerequisite]
-    if: always()
+    timeout-minutes: 6
+    outputs:
+      verified: ${{ steps.verdict.outputs.verified }}
     steps:
-      - name: Synthetic FULL wait
-        id: verdict
-        if: ${{ !cancelled() && success() && !contains(needs.*.result, 'cancelled') }}
-        run: sleep 1
-      - name: Require successful verdict
-        if: ${{ always() && (cancelled() || steps.verdict.outcome != 'success') }}
-        run: |
-          echo '::error::Merge gate verdict did not complete successfully.'
-          exit 1
+    - name: Synthetic FULL wait
+      id: verdict
+      shell: bash
+      run: 'sleep 230
+
+        echo "verified=true" >> "$GITHUB_OUTPUT"
+
+        '
+  merge-gate:
+    name: CI-CANCEL-01 required gate probe
+    needs:
+    - gate-evidence
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+    - name: Require successful verdict
+      if: always()
+      env:
+        EVIDENCE_RESULT: ${{ needs.gate-evidence.result }}
+        EVIDENCE_VERIFIED: ${{ needs.gate-evidence.outputs.verified }}
+        WORKFLOW_CANCELLED: ${{ cancelled() }}
+      run: "if [ \"$EVIDENCE_RESULT\" != success ] || [ \"$EVIDENCE_VERIFIED\" != true ] || [ \"$WORKFLOW_CANCELLED\" != false ]; then\n  echo '::error::Merge gate verdict did not complete successfully.'\n  exit 1\nfi"
