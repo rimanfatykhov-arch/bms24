@@ -308,6 +308,7 @@ if ($enabled) {
     $future = strcmp($day, business_date_service::day()) > 0;
     $view = $future ? null : store::view($uuid, $actor, $day);
     $report = $view['report'] ?? null;
+    $owndue = 'neutral';
     echo html_writer::start_tag('section', ['class' => 'bms-dailyreport mb-4', 'aria-labelledby' => 'dailyreport-own']);
     echo $OUTPUT->heading(s(get_string('dailyreports_own_heading', 'local_kbacompany')) . ' ' .
         reportui::status_badge($report ? (string)$report->status : 'none'), 2, '', 'dailyreport-own');
@@ -329,7 +330,7 @@ if ($enabled) {
         }
         $owndue = calendar::due($reason, $firstsent, $deadline, time());
         echo reportui::own_due($owndue, $deadline);
-        if ($owndue === 'ontime' || $owndue === 'late') {
+        if ($owndue !== 'neutral') {
             $view['late'] = $owndue === 'late';
         }
     }
@@ -366,7 +367,8 @@ if ($enabled) {
             echo $OUTPUT->heading(s(get_string('dailyreports_versions_previous', 'local_kbacompany')), 3);
         }
         echo reportui::version($uuid, $actor, $version, $view['links'][$version->uuid] ?? [], $reviewer,
-            $i === 0 && $view['late'], $view['reviews'][$version->uuid] ?? [], $view['copies'][$version->uuid] ?? []);
+            $i === 0 && $view['late'], $view['reviews'][$version->uuid] ?? [], $view['copies'][$version->uuid] ?? [],
+            $owndue !== 'neutral');
     }
     if ($report && !$view['draft']) {
         $current = $view['versions'][0] ?? null;

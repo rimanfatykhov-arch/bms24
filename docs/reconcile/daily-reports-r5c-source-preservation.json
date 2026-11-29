@@ -1,6 +1,6 @@
 {
   "scope": "exact intentional source updates; not runtime or release acceptance",
-  "base_sha": "b732d9def68be9635eddd53c392c4186836b42a6 (#175 over #172 R5a head 2e6545c, over main 4896810 / published #180; R5b language and communication_service bytes unchanged since 4b2f5b0)",
+  "base_sha": "213010e22da60440c4cde86ee3b7f4b120c3389f (R5b over main with #187 terminology and FIN-W2 #186; R5c block after the R5b block)",
   "normalization": "CRLF to LF only",
   "previous_evidence": "docs/reconcile/daily-reports-r5b-source-preservation.json",
   "decision": "docs/daily-reports/R5_REPORTING_CALENDAR_PROPOSAL.md (owner decision K4, 24.11.2026; PR #170)",
@@ -8,13 +8,13 @@
   "files": [
     {
       "path": "local/kbacompany/lang/en/local_kbacompany.php",
-      "before_sha256_lf": "cd1c8d0f9dbfd8abb87d23c48ab266a28983c320829ecbf46fe0ef36a3afb56c",
-      "after_sha256_lf": "4ed320b2148b5cdac8b9d8b05291730b075339f94a6d2425b8e214bfe3caba98"
+      "before_sha256_lf": "0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83",
+      "after_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97"
     },
     {
       "path": "local/kbacompany/lang/ru/local_kbacompany.php",
-      "before_sha256_lf": "0d1f747918c95bb3a5eede5b58e5b2846cbf15b645045b93523d05570a408b70",
-      "after_sha256_lf": "66791413c6c14177d761cdce9ce340d4238d711e3a171aabaf49b25238ed2922"
+      "before_sha256_lf": "447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8",
+      "after_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4"
     },
     {
       "path": "local/kbacompany/classes/local/communication_service.php",
