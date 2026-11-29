@@ -424,7 +424,7 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
-  merge-gate:
+  gate-evidence:
     # Decides from evidence bound to this PR head/base and this run.
     # A missing, skipped or failed job required by the profile blocks even when it uploaded a PASS report.
     #  * identity.json of every report (target, head, base, profile, engine, run id, job, report SHA256) taken from the
@@ -432,11 +432,13 @@ jobs:
     #  * FAST always, focused PHPUnit for STANDARD/FULL, browsers and the newest FULL run per workflow file for FULL
     #    (pull_request, same head, same PR and base) must have succeeded. FAST/STANDARD never wait for FULL.
     # A PASS allows merge only - never a production deployment.
-    name: Merge gate
+    name: Evaluate Merge gate evidence
     needs: [plan, fast, standard, browser]
-    if: always()
+    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 80
+    outputs:
+      verified: ${{ steps.verdict.outputs.verified }}
     permissions:
       contents: read
       actions: read
@@ -450,7 +452,7 @@ jobs:
           path: ${{ runner.temp }}/gate
       - name: Gate verdict (job outcomes + identity + reports; waits for FULL only when the profile is FULL)
         id: verdict
-        if: ${{ !cancelled() && success() && !contains(needs.*.result, 'cancelled') }}
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PLANNED: ${{ needs.plan.outputs.targets }}
@@ -460,7 +462,7 @@ jobs:
             --head ${{ github.event.pull_request.head.sha }} --base ${{ github.event.pull_request.base.sha }} \
             --run-id ${{ github.run_id }} --run-attempt ${{ github.run_attempt }} --planned "$PLANNED" \
             --wait-full 4200 | tee -a $GITHUB_STEP_SUMMARY
-          exit ${PIPESTATUS[0]}
+          echo 'verified=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -468,9 +470,24 @@ jobs:
           path: ${{ runner.temp }}/merge-gate.json
           retention-days: 30
           if-no-files-found: warn
-      # Keep the required job fail-closed even if the verdict step did not run.
+
+  merge-gate:
+    # Keep the required job fail-closed even when the cancellable evaluator is skipped.
+    name: Merge gate
+    needs: [gate-evidence]
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
       - name: Require successful verdict
-        if: ${{ always() && (cancelled() || steps.verdict.outcome != 'success') }}
+        if: always()
+        env:
+          EVIDENCE_RESULT: ${{ needs.gate-evidence.result }}
+          EVIDENCE_VERIFIED: ${{ needs.gate-evidence.outputs.verified }}
+          WORKFLOW_CANCELLED: ${{ cancelled() }}
         run: |
-          echo '::error::Merge gate verdict did not complete successfully.'
-          exit 1
+          if [ "$EVIDENCE_RESULT" != success ] || [ "$EVIDENCE_VERIFIED" != true ] || [ "$WORKFLOW_CANCELLED" != false ]; then
+            echo '::error::Merge gate verdict did not complete successfully.'
+            exit 1
+          fi

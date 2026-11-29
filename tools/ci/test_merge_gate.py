@@ -267,16 +267,26 @@ class ReviewFindings(unittest.TestCase):
 
     def test_workflow_cancellation_stops_verdict_wait_without_skipping_required_job(self):
         path = Path(__file__).resolve().parents[2] / '.github/workflows/ci-tiers.yml'
-        gate = path.read_text(encoding='utf-8').split('\n  merge-gate:\n', 1)[1]
-        job, steps = gate.split('\n    steps:\n', 1)
-        self.assertIn('\n    if: always()\n', job)
-        verdict = steps.split('\n      - name: Gate verdict', 1)[1].split('\n      - ', 1)[0]
+        workflow = path.read_text(encoding='utf-8')
+        self.assertIn('\n  gate-evidence:\n', workflow)
+        evaluator, gate = workflow.split('\n  gate-evidence:\n', 1)[1].split('\n  merge-gate:\n', 1)
+        evidence_job, evidence_steps = evaluator.split('\n    steps:\n', 1)
+        self.assertIn("\n    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}\n", evidence_job)
+        self.assertIn('verified: ${{ steps.verdict.outputs.verified }}', evidence_job)
+        verdict = evidence_steps.split('\n      - name: Gate verdict', 1)[1].split('\n      - ', 1)[0]
         self.assertIn('\n        id: verdict\n', verdict)
-        self.assertIn("\n        if: ${{ !cancelled() && success() && !contains(needs.*.result, 'cancelled') }}\n", verdict)
-        self.assertIn('--wait-full 4200', verdict)
-        guard = steps.split('\n      - name: Require successful verdict\n', 1)[1]
-        self.assertIn("if: ${{ always() && (cancelled() || steps.verdict.outcome != 'success') }}", guard)
-        self.assertIn('\n          exit 1\n', guard)
+        self.assertIn('\n        shell: bash\n', verdict)
+        self.assertLess(verdict.index('--wait-full 4200'), verdict.index("echo 'verified=true'"))
+        job, steps = gate.split('\n    steps:\n', 1)
+        self.assertIn('name: Merge gate', job)
+        self.assertIn('needs: [gate-evidence]', job)
+        self.assertIn('\n    if: always()\n', job)
+        self.assertIn('\n        if: always()\n', steps)
+        self.assertIn('EVIDENCE_RESULT: ${{ needs.gate-evidence.result }}', steps)
+        self.assertIn('EVIDENCE_VERIFIED: ${{ needs.gate-evidence.outputs.verified }}', steps)
+        self.assertIn('WORKFLOW_CANCELLED: ${{ cancelled() }}', steps)
+        self.assertIn('[ "$EVIDENCE_RESULT" != success ] || [ "$EVIDENCE_VERIFIED" != true ] || [ "$WORKFLOW_CANCELLED" != false ]', steps)
+        self.assertNotIn('--wait-full', steps)
 
     # ---- Codex review P2 (Issue #82 comment 6872634357): attempt/job provenance of each report
     def test_identity_attempt_and_job_must_match_the_execution(self):
