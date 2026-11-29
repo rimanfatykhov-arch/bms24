@@ -288,6 +288,12 @@ class ReviewFindings(unittest.TestCase):
         self.assertIn('[ "$EVIDENCE_RESULT" != success ] || [ "$EVIDENCE_VERIFIED" != true ]', steps)
         self.assertNotIn('--wait-full', steps)
 
+    def test_workflow_concurrency_is_scoped_to_pr_head_and_base(self):
+        path = Path(__file__).resolve().parents[2] / '.github/workflows/ci-tiers.yml'
+        header = path.read_text(encoding='utf-8').split('\njobs:\n', 1)[0]
+        self.assertIn('ci-tiers-${{ github.ref }}-${{ github.event.pull_request.head.sha }}-${{ github.event.pull_request.base.sha }}', header)
+        self.assertIn('cancel-in-progress: true', header)
+
     # ---- Codex review P2 (Issue #82 comment 6872634357): attempt/job provenance of each report
     def test_identity_attempt_and_job_must_match_the_execution(self):
         c = cls('STANDARD', ['local/kbacompany/tasks.php'])

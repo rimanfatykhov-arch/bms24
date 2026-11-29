@@ -6,7 +6,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ci-tiers-${{ github.ref }}
+  # An old revision can still have a cancelled job waiting for a runner to finalize its result.
+  group: ci-tiers-${{ github.ref }}-${{ github.event.pull_request.head.sha }}-${{ github.event.pull_request.base.sha }}
   cancel-in-progress: true
 jobs:
   plan:
