@@ -42,10 +42,12 @@ jobs:
     timeout-minutes: 2
     permissions: {}
     steps:
+    - name: Reject cancelled workflow
+      if: ${{ cancelled() }}
+      run: exit 1
     - name: Require successful verdict
       if: always()
       env:
         EVIDENCE_RESULT: ${{ needs.gate-evidence.result }}
         EVIDENCE_VERIFIED: ${{ needs.gate-evidence.outputs.verified }}
-        WORKFLOW_CANCELLED: ${{ cancelled() }}
-      run: "if [ \"$EVIDENCE_RESULT\" != success ] || [ \"$EVIDENCE_VERIFIED\" != true ] || [ \"$WORKFLOW_CANCELLED\" != false ]; then\n  echo '::error::Merge gate verdict did not complete successfully.'\n  exit 1\nfi"
+      run: "if [ \"$EVIDENCE_RESULT\" != success ] || [ \"$EVIDENCE_VERIFIED\" != true ]; then\n  echo '::error::Merge gate verdict did not complete successfully.'\n  exit 1\nfi"
