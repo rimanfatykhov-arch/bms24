@@ -329,7 +329,7 @@ if ($enabled) {
         }
         $owndue = calendar::due($reason, $firstsent, $deadline, time());
         echo reportui::own_due($owndue, $deadline);
-        if ($owndue === 'ontime' || $owndue === 'late') {
+        if ($owndue !== 'neutral') {
             $view['late'] = $owndue === 'late';
         }
     }

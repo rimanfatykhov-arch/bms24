@@ -187,6 +187,10 @@ final class daily_report_due_test extends \advanced_testcase {
         $this->setUser($f['lead']);
         $list = team::day($f['company'], $lead, $f['old']);
         $this->assertSame(3, $list['duecounts']['notrequired']);
+        $changedday = $this->rows($list)[(int)$f['employee']->id];
+        $this->assertSame('notrequired', $changedday['due']);
+        $this->assertGreaterThan(0, $changedday['submittedat']);
+        $this->assertFalse($changedday['late']);
     }
 
     public function test_revoked_and_other_company_people_are_not_counted(): void {
