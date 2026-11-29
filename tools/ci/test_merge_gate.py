@@ -281,11 +281,11 @@ class ReviewFindings(unittest.TestCase):
         self.assertIn('name: Merge gate', job)
         self.assertIn('needs: [gate-evidence]', job)
         self.assertIn('\n    if: always()\n', job)
+        self.assertIn('name: Reject cancelled workflow\n        if: ${{ cancelled() }}\n        run: exit 1', steps)
         self.assertIn('\n        if: always()\n', steps)
         self.assertIn('EVIDENCE_RESULT: ${{ needs.gate-evidence.result }}', steps)
         self.assertIn('EVIDENCE_VERIFIED: ${{ needs.gate-evidence.outputs.verified }}', steps)
-        self.assertIn('WORKFLOW_CANCELLED: ${{ cancelled() }}', steps)
-        self.assertIn('[ "$EVIDENCE_RESULT" != success ] || [ "$EVIDENCE_VERIFIED" != true ] || [ "$WORKFLOW_CANCELLED" != false ]', steps)
+        self.assertIn('[ "$EVIDENCE_RESULT" != success ] || [ "$EVIDENCE_VERIFIED" != true ]', steps)
         self.assertNotIn('--wait-full', steps)
 
     # ---- Codex review P2 (Issue #82 comment 6872634357): attempt/job provenance of each report
