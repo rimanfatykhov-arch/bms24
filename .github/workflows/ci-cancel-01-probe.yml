@@ -30,8 +30,6 @@ jobs:
       shell: bash
       run: 'sleep 1
 
-        echo "verified=true" >> "$GITHUB_OUTPUT"
-
         '
   merge-gate:
     name: CI-CANCEL-01 required gate probe
