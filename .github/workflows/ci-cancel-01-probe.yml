@@ -1,14 +1,16 @@
-name: CI-CANCEL-01 isolated runner proof
+name: CI-CANCEL-01 duplicate revision proof
 'on':
   push:
     branches:
     - test/ci-cancel-01-probe
     paths:
     - .github/workflows/ci-cancel-01-probe.yml
+    tags:
+    - ci-cancel-01-probe-dup-2f98bed
 permissions:
   contents: read
 concurrency:
-  group: ci-cancel-01-probe-${{ github.ref }}-${{ github.sha }}-39ac960a12aea810bf85552991f618737c6b62d8
+  group: ci-cancel-01-duplicate-synthetic-ref-${{ github.sha }}-213010e22da60440c4cde86ee3b7f4b120c3389f
   cancel-in-progress: true
 jobs:
   prerequisite:
@@ -21,16 +23,16 @@ jobs:
     - prerequisite
     if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 14
+    timeout-minutes: 8
     outputs:
       verified: ${{ steps.verdict.outputs.verified }}
     steps:
     - name: Synthetic FULL wait
       id: verdict
       shell: bash
-      run: 'sleep 1
-
-        '
+      run: "if [ \"$REF_KIND\" = tag ]; then\n  sleep 1\nelse\n  sleep 360\nfi\necho \"verified=true\" >> \"$GITHUB_OUTPUT\"\n"
+      env:
+        REF_KIND: ${{ github.ref_type }}
   merge-gate:
     name: CI-CANCEL-01 required gate probe
     needs:
