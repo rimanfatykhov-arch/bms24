@@ -8,7 +8,7 @@ name: CI-CANCEL-01 isolated runner proof
 permissions:
   contents: read
 concurrency:
-  group: ci-cancel-01-isolated-proof
+  group: ci-cancel-01-probe-${{ github.ref }}-${{ github.sha }}-39ac960a12aea810bf85552991f618737c6b62d8
   cancel-in-progress: true
 jobs:
   prerequisite:
@@ -21,14 +21,14 @@ jobs:
     - prerequisite
     if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 6
+    timeout-minutes: 14
     outputs:
       verified: ${{ steps.verdict.outputs.verified }}
     steps:
     - name: Synthetic FULL wait
       id: verdict
       shell: bash
-      run: 'sleep 1
+      run: 'sleep 600
 
         echo "verified=true" >> "$GITHUB_OUTPUT"
 
