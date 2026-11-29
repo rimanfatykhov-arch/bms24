@@ -28,7 +28,7 @@ jobs:
     - name: Synthetic FULL wait
       id: verdict
       shell: bash
-      run: 'sleep 230
+      run: 'sleep 1
 
         echo "verified=true" >> "$GITHUB_OUTPUT"
 
