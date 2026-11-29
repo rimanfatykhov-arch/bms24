@@ -1,6 +1,8 @@
 import copy
 import unittest
+import json
 from daily_reports_upgrade_policy import ADR0010_TABLES, NEW, R5A_TABLES, upgraded, fresh_equal, unchanged, switch_preserves
+from daily_reports_upgrade_policy import TASK_TRACE, reminder_cron
 
 
 def add_tables(before, version, tables):
@@ -112,6 +114,82 @@ class UpgradePolicyTest(unittest.TestCase):
         switch_preserves(before,disabled,before)
         disabled['rows'][next(iter(NEW))]['count']=0
         with self.assertRaises(RuntimeError):switch_preserves(before,disabled,before)
+
+
+def reminder_evidence():
+    stats = lambda sent: {'companies': 1, 'checked': 2, 'sent': sent, 'failed': 0}
+    before = {'notifications': 0, 'messages': 0, 'admin': 0}
+    after = {'notifications': 2, 'messages': 2, 'admin': 0}
+    return {'version': 2026112401, 'enabled_before': False, 'task_registered': True, 'provider_registered': True,
+            'before': before, 'run1': stats(2), 'after_run1': dict(after), 'run2': stats(0),
+            'run3_later_same_morning': stats(0), 'after_repeats': dict(after), 'after_task1': dict(after),
+            'after_task2': dict(after), 'status': 'PASS'}
+
+
+def task_stdout(first=0, second=0):
+    trace = lambda sent: TASK_TRACE + json.dumps({'companies': 1, 'checked': 0, 'sent': sent, 'failed': 0},
+                                                 separators=(',', ':'))
+    return trace(first) + '\n' + trace(second) + '\n'
+
+
+class ReminderCronEvidenceTest(unittest.TestCase):
+    def test_separate_evidence_file_and_strict_task_trace_pass(self):
+        evidence, traces = reminder_cron(0, task_stdout(), '', json.dumps(reminder_evidence()))
+        self.assertEqual('PASS', evidence['status'])
+        self.assertEqual([0, 0], [t['sent'] for t in traces])
+
+    def test_run_46245994829_polluted_stdout_is_not_parsed_as_evidence(self):
+        # The failed rehearsal: the task's mtrace() lines precede the old stdout JSON (fwrite(STDOUT) bypasses ob_start).
+        polluted = task_stdout() + json.dumps(reminder_evidence())
+        with self.assertRaises(ValueError):
+            json.loads(polluted)
+        with self.assertRaisesRegex(RuntimeError, 'evidence file is missing'):
+            reminder_cron(0, polluted, '', None)
+        with self.assertRaisesRegex(RuntimeError, 'unexpected reminder cron stdout'):
+            reminder_cron(0, polluted, '', json.dumps(reminder_evidence()))
+
+    def test_evidence_must_be_strict_json_without_extraction(self):
+        for text in ('', '   ', 'notice ' + json.dumps(reminder_evidence()), json.dumps(reminder_evidence()) + ' tail',
+                     '[]', json.dumps(dict(reminder_evidence(), status='FAIL'))):
+            with self.assertRaises(RuntimeError):
+                reminder_cron(0, task_stdout(), '', text)
+
+    def test_exit_code_reports_stderr_and_stdout(self):
+        with self.assertRaisesRegex(RuntimeError, r'exited with 1; stderr: reminder cron: repeated run sent again'):
+            reminder_cron(1, task_stdout(), 'reminder cron: repeated run sent again\n', None)
+        with self.assertRaisesRegex(RuntimeError, r'exited with 255; stderr: \(empty\); stdout: PHP Fatal'):
+            reminder_cron(255, 'PHP Fatal error: boom', '', json.dumps(reminder_evidence()))
+
+    def test_send_counter_and_duplicate_failures(self):
+        cases = {
+            'first run did not remind': lambda e: e['run1'].update(sent=1),
+            'rows/messages mismatch': lambda e: e['after_run1'].update(messages=1),
+            'repeated run sent again': lambda e: e['run2'].update(sent=1),
+            'repeated run changed': lambda e: e['after_repeats'].update(notifications=3),
+            'second scheduled task execution duplicated': lambda e: e['after_task2'].update(messages=3),
+            'non-member administrator': lambda e: [e[k].update(admin=1) for k in ('after_task1', 'after_task2')],
+            'malformed': lambda e: e['run1'].update(sent='2'),
+            'evidence missing': lambda e: e.update(version=2026112400),
+        }
+        for reason, mutate in cases.items():
+            evidence = reminder_evidence(); mutate(evidence)
+            with self.assertRaisesRegex(RuntimeError, reason):
+                reminder_cron(0, task_stdout(), '', json.dumps(evidence))
+
+    def test_task_trace_must_be_exact(self):
+        good = json.dumps(reminder_evidence())
+        bad = {
+            'unexpected reminder cron stdout': [task_stdout().splitlines()[0] + '\n',
+                                                'Debugging: x\n' + task_stdout(),
+                                                task_stdout() + 'BMS daily report reminder skipped: dml_exception\n'],
+            'second scheduled task execution sent again': [task_stdout(0, 1)],
+            'does not match the stored reminders': [task_stdout(1, 0)],
+            'not strict JSON': [TASK_TRACE + '{oops}\n' + TASK_TRACE + '{}\n'],
+        }
+        for reason, outputs in bad.items():
+            for out in outputs:
+                with self.assertRaisesRegex(RuntimeError, reason):
+                    reminder_cron(0, out, '', good)
 
 
 if __name__=='__main__':unittest.main()

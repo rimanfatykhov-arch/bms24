@@ -200,14 +200,22 @@ def reproduce_accepted_r5a(before):
 
 def reminder_cron():
     """R5c: the registered reminder task reminds each synthetic member once; repeated runs add nothing."""
-    from daily_reports_upgrade_policy import require
-    proc = cmd(['php', Path(__file__).with_name('daily_reports_reminder_cron.php'), core],
-               env=dict(env, BMS_R1R2_ACCEPTANCE='1'), stdout=subprocess.PIPE, text=True)
-    evidence = json.loads(proc.stdout)
-    require(evidence.get('status') == 'PASS' and evidence.get('version') == 2026112401, 'reminder cron evidence missing')
+    from daily_reports_upgrade_policy import reminder_cron as accept_reminder_cron
+    # Evidence travels in its own JSON file; stdout carries the task's mtrace() lines and is checked separately.
+    evidence_file = root/'reminder-cron-evidence.json'
+    if evidence_file.exists():
+        raise RuntimeError('reminder cron evidence file already exists')
+    proc = subprocess.run(['php', str(Path(__file__).with_name('daily_reports_reminder_cron.php')), str(core),
+                           str(evidence_file)], env=dict(env, BMS_R1R2_ACCEPTANCE='1'), cwd=core,
+                          capture_output=True, text=True)
+    (public/'reminder-cron-output.txt').write_text('exit: %d\n--- stdout ---\n%s\n--- stderr ---\n%s\n'
+                                                     % (proc.returncode, proc.stdout, proc.stderr))
+    evidence, traces = accept_reminder_cron(proc.returncode, proc.stdout, proc.stderr,
+                                            evidence_file.read_text() if evidence_file.exists() else None)
     (public/'reminder-cron.json').write_text(json.dumps(evidence, indent=1))
     report['reminder_cron'] = {k: evidence[k] for k in ('run1', 'run2', 'run3_later_same_morning', 'after_run1',
                                                          'after_repeats', 'after_task1', 'after_task2')}
+    report['reminder_cron']['task_traces'] = traces
     report['steps']['reminder_cron_no_duplicates'] = 'PASS'
 
 def fresh_upgrade_schema(upgrade):

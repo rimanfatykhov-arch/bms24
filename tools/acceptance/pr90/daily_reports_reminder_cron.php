@@ -1,8 +1,14 @@
 <?php
 // R5c rehearsal step (disposable synthetic Moodle only): the reminder cron must remind once and never twice.
-// Creates its own synthetic company and accounts; prints counters only, never user content or credentials.
+// Creates its own synthetic company and accounts; reports counters only, never user content or credentials.
+// Evidence goes to the dedicated JSON file argv[2] (must not exist yet). Stdout is left to Moodle: mtrace() of the task
+// writes straight to STDOUT with fwrite(), which ob_start() does not capture (lib/moodlelib.php), so stdout is not JSON.
 define('CLI_SCRIPT', true);
 if (getenv('BMS_R1R2_ACCEPTANCE') !== '1') { fwrite(STDERR, "Acceptance flag required\n"); exit(2); }
+if ($argc !== 3 || $argv[2] === '' || file_exists($argv[2]) || !is_dir(dirname($argv[2]))) {
+    fwrite(STDERR, "Usage: daily_reports_reminder_cron.php <moodle root> <new evidence file>\n"); exit(2);
+}
+$evidencefile = $argv[2];
 require($argv[1] . '/config.php');
 if (empty($CFG->noemailever) || !in_array(parse_url($CFG->wwwroot, PHP_URL_HOST), ['127.0.0.1', 'localhost'], true)) {
     fwrite(STDERR, "Isolated loopback Moodle required\n"); exit(2);
@@ -65,13 +71,11 @@ $out['run2'] = reminder::run_due($morning);
 $out['run3_later_same_morning'] = reminder::run_due($morning + 7200);
 $out['after_repeats'] = $count();
 // The registered scheduled task itself, executed twice at real time: the second run adds nothing.
-// mtrace() of the task writes to stdout; keep stdout for the JSON evidence only.
-ob_start();
+// Its two mtrace() counter lines are the only stdout; the rehearsal checks them strictly.
 $task->execute();
 $out['after_task1'] = $count();
 $task->execute();
 $out['after_task2'] = $count();
-ob_end_clean();
 set_config('dailyreports_enabled', $out['enabled_before'] ? 1 : 0, 'local_kbacompany');
 
 $sent = count($users);
@@ -83,4 +87,6 @@ if ($out['after_repeats'] !== $out['after_run1']) { $fail('repeated run changed 
 if ($out['after_task2'] !== $out['after_task1']) { $fail('second scheduled task execution duplicated'); }
 if ($out['after_task2']['admin'] !== 0) { $fail('a non-member administrator was reminded'); }
 $out['status'] = 'PASS';
-echo json_encode($out, JSON_UNESCAPED_SLASHES);
+if (file_put_contents($evidencefile, json_encode($out, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), LOCK_EX) === false) {
+    $fail('evidence file could not be written');
+}

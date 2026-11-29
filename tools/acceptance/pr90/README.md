@@ -20,3 +20,10 @@ accepted R5a plugin `6cd6c35` (2026112400, main 74e00c4) and repeats its upgrade
 record the verified baseline. Before the restore, `daily_reports_reminder_cron.php` creates a synthetic company and
 checks that the reminder reaches each member once and that repeated runs (service and the registered scheduled task)
 add no notification or message. Synthetic disposable data only.
+
+The fixture writes its evidence to a dedicated new JSON file (second argument), never to stdout: Moodle `mtrace()`
+writes straight to STDOUT with `fwrite()`, which `ob_start()` does not capture, so the task's counter lines reach
+stdout (run 46245994829 failed on exactly that with `JSONDecodeError`). `daily_reports_upgrade_policy.reminder_cron()`
+accepts only exit code 0, the whole evidence file as strict JSON (no extraction from mixed output) with the same send,
+counter and duplicate checks, and a stdout of exactly the two task traces (`failed` 0, second run `sent` 0, first run
+equal to the stored increase). Exit code, stdout and stderr are kept in `public/reminder-cron-output.txt`.
