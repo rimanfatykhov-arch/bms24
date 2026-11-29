@@ -534,7 +534,9 @@ if ($fresh) {
             // R5a: reporting calendar, exceptions, absences (owner decisions K1-K6).
             'daily_report_calendar_service_test',
             // DOC-W2 Office workspace (the "Incoming" link) and DOC-W3 incoming register.
-            'office_workspace_service_test', 'office_incoming_service_test'];
+            'office_workspace_service_test', 'office_incoming_service_test',
+            // R5b: due states, "due by" and the schedule filter (owner decisions K3, K5).
+            'daily_report_due_test'];
     }
     foreach ($focused as $test) {
         if ($code !== 0) { $report['phpunit'][$test] = 'NOT RUN'; continue; }

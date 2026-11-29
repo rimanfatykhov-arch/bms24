@@ -10277,6 +10277,19 @@ $string['financews_status_rejected'] = 'отклонён';
 $string['financews_status_ready'] = 'готово';
 $string['financews_status_blocked'] = 'заблокировано';
 $string['financews_scope_note'] = 'Обзор только читает существующие финансовые объекты и ничего не изменяет. Факт показывается только там, где он зафиксирован для утверждённого бюджета; бюджет без зафиксированного факта помечен «Нет подтверждённого факта», а не нулём. Недельное планирование, заявки на расходование ДС, финансовый совет, платёжный календарь, казначейство и управленческая отчётность — следующие этапы.';
+// Daily reports R5b (2026-11-24): due states and "due by", owner decisions K3 and K5.
+$string['dailyreports_due_neutral'] = 'Без графика';
+$string['dailyreports_due_notrequired'] = 'Не требуется';
+$string['dailyreports_due_expected'] = 'Ожидается';
+$string['dailyreports_due_missed'] = 'Не сдан';
+$string['dailyreports_due_ontime'] = 'Сдан вовремя';
+$string['dailyreports_due_late'] = 'Сдан с опозданием';
+$string['dailyreports_due_filter'] = 'По графику';
+$string['dailyreports_due_all'] = 'Все';
+$string['dailyreports_due_counts'] = 'Итоги дня по графику';
+$string['dailyreports_due_by'] = 'Сдать до {$a}';
+$string['dailyreports_due_own_missed'] = 'Срок сдачи прошёл: {$a}. Отправьте отчёт как можно скорее.';
+$string['dailyreports_due_own_notrequired'] = 'По графику компании отчёт за этот день не требуется.';
 
 // DOC-W3 Office incoming register (2026-11-27): owner decisions #196, numbering, registrar rights, journal.
 $string['officein_enabled'] = 'Включить журнал входящих';

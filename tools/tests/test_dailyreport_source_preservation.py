@@ -94,6 +94,11 @@ FINANCE_MARKER=b'\n// FIN-W2 Finance workspace (2026-11-24): read-only overview 
 _FINANCE=json.loads((ROOT/'docs/reconcile/finance-workspace-fin-w2-source-preservation.json').read_text(encoding='utf-8'))
 FINANCE_BEFORE={lang:next(r['before_sha256_lf'] for r in _FINANCE['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
                 for lang in ('en','ru')}
+R5B_MARKER=b'\n// Daily reports R5b (2026-11-24): due states and "due by", owner decisions K3 and K5.\n'
+R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyreports_due_expected',b'dailyreports_due_missed',b'dailyreports_due_ontime',b'dailyreports_due_late',b'dailyreports_due_filter',b'dailyreports_due_all',b'dailyreports_due_counts',b'dailyreports_due_by',b'dailyreports_due_own_missed',b'dailyreports_due_own_notrequired']
+_R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
+R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+            for lang in ('en','ru')}
 _R2=json.loads((ROOT/'docs/reconcile/daily-reports-r2-source-preservation.json').read_text(encoding='utf-8'))
 R2_AFTER={lang:next(r['after_sha256_lf'] for r in _R2['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
           for lang in ('en','ru')}
@@ -208,16 +213,22 @@ class Preservation(unittest.TestCase):
                                                     # Everything up to the FIN-W2 Finance marker is the published file ending with the daily reports R5a block; its keys are new.
                                                     r5a,finance=r5a.split(FINANCE_MARKER)
                                                     raw=(ROOT/f'local/kbacompany/lang/{lang}/local_kbacompany.php').read_bytes().replace(b'\r\n',b'\n')
+                                                    if R5B_MARKER in finance:
+                                                        # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
+                                                        finance,r5b=finance.split(R5B_MARKER)
+                                                        if OFFICEIN_MARKER in r5b:
+                                                            # DOC-W3 is appended after the R5b block: everything up to its marker is the file as merged with FIN-W2 and R5b.
+                                                            r5b,officein=r5b.split(OFFICEIN_MARKER)
+                                                            self.assertEqual(OFFICEIN_BEFORE[lang],hashlib.sha256(raw.split(OFFICEIN_MARKER)[0]).hexdigest())
+                                                            inkeys=keys(officein)
+                                                            self.assertEqual(112,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
+                                                            self.assertTrue(all(k.startswith((b'officein_',b'privacy:metadata:officeincoming')) for k in inkeys))
+                                                            self.assertFalse(set(inkeys)&set(keys(raw.split(OFFICEIN_MARKER)[0])))
+                                                        self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
+                                                        self.assertEqual(R5B_KEYS,keys(r5b))
+                                                        self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
                                                     # FIN-W2 is appended to the #187 file as installed (terminology applied).
                                                     self.assertEqual(FINANCE_BEFORE[lang],hashlib.sha256(raw.split(FINANCE_MARKER)[0]).hexdigest())
-                                                    if OFFICEIN_MARKER in finance:
-                                                        # DOC-W3 is appended after the FIN-W2 block: everything up to its marker is the file as merged with FIN-W2.
-                                                        finance,officein=finance.split(OFFICEIN_MARKER)
-                                                        self.assertEqual(OFFICEIN_BEFORE[lang],hashlib.sha256(raw.split(OFFICEIN_MARKER)[0]).hexdigest())
-                                                        inkeys=keys(officein)
-                                                        self.assertEqual(112,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
-                                                        self.assertTrue(all(k.startswith((b'officein_',b'privacy:metadata:officeincoming')) for k in inkeys))
-                                                        self.assertFalse(set(inkeys)&set(keys(raw.split(OFFICEIN_MARKER)[0])))
                                                     financekeys=keys(finance)
                                                     self.assertEqual(83,len(financekeys));self.assertEqual(len(financekeys),len(set(financekeys)))
                                                     self.assertTrue(all(k.startswith(b'financews_') for k in financekeys))
