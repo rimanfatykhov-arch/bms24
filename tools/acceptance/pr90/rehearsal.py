@@ -12,6 +12,9 @@ PUBLISHED_R1R2='927a319c9d058cc9da8c1ddc94d45c97a6ef24fb'
 PUBLISHED_R1R2_PLUGIN_TREE='8b1d4d9ae9c22dc3f70ff4715ffd0863ab476bac'
 PUBLISHED_R5A_BASE='48eba88dbccf37f826e57a35636e11bdade12b32'
 PUBLISHED_R5A_BASE_PLUGIN_TREE='1bd7f4ad768973a6e883d128b0f2a55ed2762f18'
+# Accepted and published R5a (#172, main 74e00c4, 2026112400): the source R5c (2026112401) upgrades from.
+ACCEPTED_R5A='6cd6c3553fb49958c14a73248b9cc6cbedd8b9f7'
+ACCEPTED_R5A_PLUGIN_TREE='576a46c6f2b15bad8086f0b1fdcb2bd47b9ad860'
 BASELINE_CHECKS=json.loads((cand/'docs/reconcile/r1r2-baseline-browser-checkset.json').read_text())['checks']
 if origins.get('baseline_validator')!=BASELINE_VALIDATOR:raise RuntimeError('baseline validator pin changed; independent review required')
 if os.environ.get('GITHUB_ACTIONS')!='true' or runner not in root.parents or os.environ.get('DBHOST')!='127.0.0.1':
@@ -172,6 +175,40 @@ def reproduce_r5a_baseline(before):
     }
     report['steps']['published197_upgrade_baseline_with_reports'] = 'PASS'
     return after
+
+def reproduce_accepted_r5a(before):
+    """R5c: install the accepted R5a plugin (2026112400) over the #197 baseline, so the candidate upgrades 2400 -> 2401."""
+    from daily_reports_upgrade_policy import require, upgraded, unchanged
+    require(git_ok('merge-base', '--is-ancestor', ACCEPTED_R5A, 'HEAD'), 'candidate does not contain the accepted R5a')
+    require(git('rev-parse', ACCEPTED_R5A + ':local/kbacompany') == ACCEPTED_R5A_PLUGIN_TREE,
+            'accepted R5a plugin tree mismatch')
+    plugin = core / 'local/kbacompany'
+    source = root / 'accepted-r5a'
+    cmd(['git', '-C', cand, 'worktree', 'add', '--detach', source, ACCEPTED_R5A], stdout=subprocess.DEVNULL)
+    shutil.rmtree(plugin)
+    shutil.copytree(source / 'local/kbacompany', plugin)
+    cmd(['php', core / 'admin/cli/upgrade.php', '--non-interactive'], stdout=subprocess.DEVNULL)
+    after = upgrade_probe('accepted-r5a-before-r5c')
+    upgraded(before, after)
+    require(after['version'] == 2026112400, 'expected the accepted R5a version 2026112400')
+    cmd(['php', core / 'admin/cli/upgrade.php', '--non-interactive'], stdout=subprocess.DEVNULL)
+    unchanged(after, upgrade_probe('accepted-r5a-repeat'))
+    report['accepted_r5a_baseline'] = {'source': ACCEPTED_R5A, 'plugin_tree': ACCEPTED_R5A_PLUGIN_TREE,
+                                       'version': after['version'], 'from_version': before['version']}
+    report['steps']['accepted_r5a_2400_baseline_with_reports'] = 'PASS'
+    return after
+
+def reminder_cron():
+    """R5c: the registered reminder task reminds each synthetic member once; repeated runs add nothing."""
+    from daily_reports_upgrade_policy import require
+    proc = cmd(['php', Path(__file__).with_name('daily_reports_reminder_cron.php'), core],
+               env=dict(env, BMS_R1R2_ACCEPTANCE='1'), stdout=subprocess.PIPE, text=True)
+    evidence = json.loads(proc.stdout)
+    require(evidence.get('status') == 'PASS' and evidence.get('version') == 2026112401, 'reminder cron evidence missing')
+    (public/'reminder-cron.json').write_text(json.dumps(evidence, indent=1))
+    report['reminder_cron'] = {k: evidence[k] for k in ('run1', 'run2', 'run3_later_same_morning', 'after_run1',
+                                                         'after_repeats', 'after_task1', 'after_task2')}
+    report['steps']['reminder_cron_no_duplicates'] = 'PASS'
 
 def fresh_upgrade_schema(upgrade):
     from daily_reports_upgrade_policy import fresh_equal
@@ -444,6 +481,10 @@ try:
     r5a = report['components']['local/kbacompany']['version'] in (2026112400, 2026112401)
     if r5a:
         upgrade_before = reproduce_r5a_baseline(upgrade_before)
+    # R5c (2026112401) upgrades from the accepted R5a (2026112400), not directly from #197.
+    r5c = report['components']['local/kbacompany']['version'] == 2026112401
+    if r5c:
+        upgrade_before = reproduce_accepted_r5a(upgrade_before)
     before=state(); snapshot=root/'snapshot'; snapshot.mkdir()
     baseline_urls=(ev/'p02-urls.json').read_bytes()
     shutil.copytree(core,snapshot/'code'); shutil.copytree(root/'data',snapshot/'data')
@@ -458,7 +499,10 @@ try:
     cmd(['php',core/'admin/cli/upgrade.php','--non-interactive'],stdout=subprocess.DEVNULL)
     unchanged(upgrade_after,upgrade_probe('candidate-upgrade-repeat'))
     fresh_upgrade_schema(upgrade_after)
-    if r5a:
+    report['upgrade_transition'] = [upgrade_before['version'], upgrade_after['version']]
+    if r5c:
+        upgrade_step = 'accepted_r5a_2400_to_2401_upgrade_repeat_fresh_schema'
+    elif r5a:
         upgrade_step = 'published197_upgrade_repeat_fresh_schema'
     else:
         upgrade_step = 'published_r1r2_upgrade_repeat_fresh_schema' if adr0010 else 'published120_upgrade_repeat_fresh_schema'
@@ -466,6 +510,8 @@ try:
     try:smoke('candidate');report['steps']['candidate_install_smoke']='PASS'
     except Exception as e:report['steps']['candidate_install_smoke']='FAIL: '+str(e)[:160]
     elapsed('install_and_smoke')
+    if r5c:
+        reminder_cron(); elapsed('reminder_cron')
     # Full restore, not just code downgrade. No running HTTP process while restoring.
     stop(); shutil.rmtree(core); shutil.copytree(snapshot/'code',core)
     shutil.rmtree(root/'data'); shutil.copytree(snapshot/'data',root/'data')

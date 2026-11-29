@@ -11,3 +11,12 @@ Sequence: prove known baseline overlap using real DOM/normal click, retain expec
 Actual baseline failure is not treated as candidate PASS. Candidate and reinstall must succeed without CSS overrides, force-click, JS submit, removed panels or weakened ACL. Layout experiments are diagnostic only; real repeated sends use normal interaction and verify exactly one persisted message after reload. The server's existing post→Discussion redirect is preserved; each repeat explicitly returns to Overview to test the compact composer.
 
 Public artifacts contain package/manifest/reports/screenshots only. Never upload config.php, actors.private.json, SQL, snapshots or private server logs. One report applies only to its recorded source/tree/package. Keep the release head frozen after acceptance; changes require rebuilt evidence. Production requires separate read-only baseline verification, tested real backup/restore, owner approval for the exact candidate/target/window and release smoke/rollback plan. No GitHub Release publication, merge or deploy is authorized by CI.
+
+## R5c (2026112401) upgrade path
+
+For an R5c candidate the rehearsal reproduces the #197 baseline (2026112301) with submitted reports, installs the
+accepted R5a plugin `6cd6c35` (2026112400, main 74e00c4) and repeats its upgrade, then upgrades to the candidate
+(2026112400 → 2026112401) and repeats that upgrade. `report.upgrade_transition` and `report.accepted_r5a_baseline`
+record the verified baseline. Before the restore, `daily_reports_reminder_cron.php` creates a synthetic company and
+checks that the reminder reaches each member once and that repeated runs (service and the registered scheduled task)
+add no notification or message. Synthetic disposable data only.
