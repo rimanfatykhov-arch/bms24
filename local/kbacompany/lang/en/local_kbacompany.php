@@ -10275,3 +10275,16 @@ $string['financews_status_rejected'] = 'rejected';
 $string['financews_status_ready'] = 'ready';
 $string['financews_status_blocked'] = 'blocked';
 $string['financews_scope_note'] = 'This overview only reads existing financial objects and changes nothing. Fact is shown only where it was recorded for an approved budget; a budget without a recorded fact is marked "No confirmed fact", not zero. Weekly planning, spending requests, finance council, payment calendar, treasury and management reporting are planned for later stages.';
+// Daily reports R5b (2026-11-24): due states and "due by", owner decisions K3 and K5.
+$string['dailyreports_due_neutral'] = 'No reporting schedule';
+$string['dailyreports_due_notrequired'] = 'Not required';
+$string['dailyreports_due_expected'] = 'Expected';
+$string['dailyreports_due_missed'] = 'Not submitted';
+$string['dailyreports_due_ontime'] = 'Submitted on time';
+$string['dailyreports_due_late'] = 'Submitted late';
+$string['dailyreports_due_filter'] = 'Reporting schedule';
+$string['dailyreports_due_all'] = 'Any';
+$string['dailyreports_due_counts'] = 'Day totals by the reporting schedule';
+$string['dailyreports_due_by'] = 'Due by {$a}';
+$string['dailyreports_due_own_missed'] = 'The deadline has passed: {$a}. Submit the report as soon as possible.';
+$string['dailyreports_due_own_notrequired'] = 'A report for this day is not required by the company reporting schedule.';
