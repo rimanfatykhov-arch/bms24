@@ -58,6 +58,11 @@ NOT APPLICABLE only by the rules in the table. Small diff size never lowers the 
 - **Job roles.** `this-pr` = the candidate (required). `negative-*` (planted defects, only planned when the tier machinery
   changes) = required when planned: the job succeeds only if the defect was detected. The historical #80 and #81 replays
   were pilot evidence and are no longer scheduled in PR CI.
+- **Cancellation.** The cancellable `Evaluate Merge gate evidence` job runs the existing verifier and waits for FULL when
+  required. The separate required `Merge gate` job always checks the evaluator's conclusion and positive verdict output.
+  It does no checkout or network polling. A skipped, cancelled or incomplete evaluator cannot pass it. For a current FULL
+  candidate, the same FULL checks and deadline apply. Concurrency is scoped to the PR and its exact head/base, so a new
+  revision can start while an old run is finalizing. Duplicate runs of the same revision can still cancel one another.
 - **Identity.** Every FAST/STANDARD/BROWSER artifact carries `identity.json` (`tools/ci/stamp_identity.py`): tier, target,
   head, base, profile, engine, run id/attempt, job and SHA256 of the report bytes. The gate compares it with the PR event
   head/base and this run id, the classification head/base with the event, and re-hashes the downloaded report.
