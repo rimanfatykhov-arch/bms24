@@ -6,6 +6,7 @@ defined('MOODLE_INTERNAL') || die();
 /**
  * Daily reports R5c (owner decision K4, 24.11.2026: "Разрешаю рассылку"): one morning reminder to an employee who has
  * not sent the report of the last required working day, on the morning its deadline falls (K3), before the deadline.
+ * An early deadline gets the hour before it instead (from 23:15 of the previous evening for a 00:15 deadline).
  *
  * - Only companies whose reporting calendar is switched on (K6), only days from the calendar start (K5), only required
  *   working days (no day off, no absence), only employees without any submitted version of that day. Nothing is sent
@@ -18,7 +19,7 @@ defined('MOODLE_INTERNAL') || die();
  */
 final class daily_report_reminder_service {
     public const KIND = 'dailyreport_reminder';
-    /** Morning start of the reminder window, minutes after local midnight (08:00), unless the deadline is earlier. */
+    /** Morning start of the reminder window, minutes after local midnight (08:00), unless "deadline - 60 min" is earlier. */
     public const MORNING = 480;
 
     /** One pass over every company with the calendar on. @return array counters for the task log */
@@ -51,30 +52,41 @@ final class daily_report_reminder_service {
 
     /**
      * The report day an employee in $timezone is reminded about at $now, with its deadline, or null outside the window.
-     * The day is the last working day before today whose deadline falls today; the window runs from 08:00 local time
-     * (or one hour before an earlier deadline) until the deadline.
+     * The day is the last working day before the deadline day; the window runs from 08:00 local time of the deadline
+     * day, or from one hour before an earlier deadline, until the deadline (exclusive).
+     *
+     * The window is never shorter than one hour, so the hourly scheduled task always has a run inside it. A deadline
+     * within the first hour after midnight (for example 00:15) therefore opens its window the evening before, at
+     * "deadline - 60 min"; it is not cut at midnight (that left 00:00-00:15 without any scheduled run).
      * @return array|null [string day, int deadline]
      */
     public static function window(string $companyuuid, \stdClass $cal, string $timezone, int $now): ?array {
         $zone = new \DateTimeZone(\core_date::normalise_timezone($timezone));
         $today = (new \DateTimeImmutable('@' . $now))->setTimezone($zone)->setTime(0, 0);
-        $day = '';
-        for ($i = 1; $i <= 31; $i++) {
-            $candidate = $today->modify('-' . $i . ' day')->format('Y-m-d');
-            if (daily_report_calendar_service::working_day($companyuuid, $candidate, $cal)) {
-                $day = $candidate;
-                break;
+        // The deadline day is today, or tomorrow when the window of an after-midnight deadline opened this evening.
+        foreach ([$today, $today->modify('+1 day')] as $deadlineday) {
+            $day = '';
+            for ($i = 1; $i <= 31; $i++) {
+                $candidate = $deadlineday->modify('-' . $i . ' day')->format('Y-m-d');
+                if (daily_report_calendar_service::working_day($companyuuid, $candidate, $cal)) {
+                    $day = $candidate;
+                    break;
+                }
+            }
+            if ($day === '') {
+                continue;
+            }
+            $deadline = daily_report_calendar_service::deadline($companyuuid, $day, $zone->getName());
+            if ((new \DateTimeImmutable('@' . $deadline))->setTimezone($zone)->format('Y-m-d') !==
+                    $deadlineday->format('Y-m-d')) {
+                continue;
+            }
+            $start = min($deadlineday->getTimestamp() + 60 * self::MORNING, $deadline - HOURSECS);
+            if ($now >= $start && $now < $deadline) {
+                return [$day, $deadline];
             }
         }
-        if ($day === '') {
-            return null;
-        }
-        $deadline = daily_report_calendar_service::deadline($companyuuid, $day, $zone->getName());
-        if ((new \DateTimeImmutable('@' . $deadline))->setTimezone($zone)->format('Y-m-d') !== $today->format('Y-m-d')) {
-            return null;
-        }
-        $start = $today->getTimestamp() + 60 * min(self::MORNING, max(0, (int)$cal->deadlineminutes - 60));
-        return ($now >= $start && $now < $deadline) ? [$day, $deadline] : null;
+        return null;
     }
 
     /** Explicit members of the company: BMS memberships and the Corporate employee directory (company in SQL). */

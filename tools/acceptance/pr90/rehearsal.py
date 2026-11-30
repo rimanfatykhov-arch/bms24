@@ -199,23 +199,55 @@ def reproduce_accepted_r5a(before):
     return after
 
 def reminder_cron():
-    """R5c: the registered reminder task reminds each synthetic member once; repeated runs add nothing."""
-    from daily_reports_upgrade_policy import reminder_cron as accept_reminder_cron
-    # Evidence travels in its own JSON file; stdout carries the task's mtrace() lines and is checked separately.
-    evidence_file = root/'reminder-cron-evidence.json'
-    if evidence_file.exists():
-        raise RuntimeError('reminder cron evidence file already exists')
-    proc = subprocess.run(['php', str(Path(__file__).with_name('daily_reports_reminder_cron.php')), str(core),
-                           str(evidence_file)], env=dict(env, BMS_R1R2_ACCEPTANCE='1'), cwd=core,
-                          capture_output=True, text=True)
-    (public/'reminder-cron-output.txt').write_text('exit: %d\n--- stdout ---\n%s\n--- stderr ---\n%s\n'
-                                                     % (proc.returncode, proc.stdout, proc.stderr))
-    evidence, traces = accept_reminder_cron(proc.returncode, proc.stdout, proc.stderr,
-                                            evidence_file.read_text() if evidence_file.exists() else None)
-    (public/'reminder-cron.json').write_text(json.dumps(evidence, indent=1))
-    report['reminder_cron'] = {k: evidence[k] for k in ('run1', 'run2', 'run3_later_same_morning', 'after_run1',
-                                                         'after_repeats', 'after_task1', 'after_task2')}
-    report['reminder_cron']['task_traces'] = traces
+    """R5c: the registered task reminds inside a 00:15 window once, nothing at or after the deadline; then the service."""
+    from daily_reports_upgrade_policy import fixture_result, task_run, reminder_regression
+    work = root/'reminder-cron'
+    if work.exists():
+        raise RuntimeError('reminder cron directory already exists')
+    work.mkdir(mode=0o700)
+    state = work/'state.json'; fixture = Path(__file__).with_name('daily_reports_reminder_cron.php')
+    log = []
+    def run(label, args, at=None):
+        argv = ['php', *[str(a) for a in args]]; penv = dict(env, BMS_R1R2_ACCEPTANCE='1')
+        if at is not None:
+            # libfaketime: the clock starts at this UTC moment and keeps running.
+            argv = ['faketime', '-f', time.strftime('@%Y-%m-%d %H:%M:%S', time.gmtime(at))] + argv; penv['TZ'] = 'UTC'
+        proc = subprocess.run(argv, env=penv, cwd=core, capture_output=True, text=True)
+        log.append('=== %s (exit %d)%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n'
+                   % (label, proc.returncode, '' if at is None else ' at %d' % at, proc.stdout, proc.stderr))
+        return proc
+    def phase(mode):
+        evidence = work/('%02d-%s.json' % (len(log), mode))
+        proc = run(mode, [fixture, core, mode, state, evidence])
+        return fixture_result(mode, proc.returncode, proc.stdout, proc.stderr,
+                              evidence.read_text() if evidence.exists() else None)
+    def task(label, at):
+        proc = run(label, [core/'admin/cli/scheduled_task.php',
+                           r'--execute=\local_kbacompany\task\send_daily_report_reminders'], at)
+        return task_run(label, proc.returncode, proc.stdout, proc.stderr)
+    p = {}
+    try:
+        p['setup'] = phase('setup')
+        deadline = p['setup']['deadline']; registered = p['setup']['registered_run']
+        clock = run('clock', ['-r', 'echo time();'], registered)
+        p['clock_expected'] = registered
+        p['clock'] = int(clock.stdout.strip()) if clock.returncode == 0 and clock.stdout.strip().isdigit() else -1
+        p['before'] = phase('count')
+        # The registered task first, on clean data, before any direct service call.
+        p['task_deadline'] = task('task_deadline', deadline)
+        p['task_after_deadline'] = task('task_after_deadline', deadline + 300)
+        p['after_boundary'] = phase('count')
+        p['task_run'] = task('task_run', registered)
+        p['after_run'] = phase('count')
+        p['task_repeat'] = task('task_repeat', registered + 300)
+        p['after_repeat'] = phase('count')
+        p['service'] = phase('service')
+        p['after_service'] = phase('count')
+        p['finish'] = phase('finish')
+    finally:
+        (public/'reminder-cron-output.txt').write_text(''.join(log))
+        (public/'reminder-cron.json').write_text(json.dumps(p, indent=1))
+    report['reminder_cron'] = reminder_regression(p)
     report['steps']['reminder_cron_no_duplicates'] = 'PASS'
 
 def fresh_upgrade_schema(upgrade):

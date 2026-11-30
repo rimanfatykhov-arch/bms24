@@ -66,18 +66,17 @@ def switch_preserves(before, disabled, enabled):
     unchanged(before, disabled); unchanged(before, enabled)
 
 
-# R5c reminder cron evidence. The PHP fixture writes its report to a dedicated file; stdout belongs to Moodle, because
-# mtrace() writes straight to STDOUT (fwrite, not caught by ob_start) and the scheduled task traces its counters there.
+
+# R5c reminder regression (owner finding #176, 30.11.2026: a 00:15 Moscow deadline was never reminded).
+# The fixture writes each phase's evidence to its own new JSON file and prints nothing. The registered task runs through
+# the standard admin/cli/scheduled_task.php under faketime; its stdout is Moodle's task log (mtrace() writes straight to
+# STDOUT, ob_start() does not capture it), so only the task's own counter line is read from it, by its exact prefix.
 TASK_TRACE = 'BMS daily report reminders: '
-REMINDER_COUNTS = ('before', 'after_run1', 'after_repeats', 'after_task1', 'after_task2')
-REMINDER_RUNS = ('run1', 'run2', 'run3_later_same_morning')
+TASK_COMPLETE = 'Scheduled task complete'
+DEADLINE_0015 = 1795554900  # 2026-11-25 00:15 Europe/Moscow = 2026-11-24 21:15 UTC
+SCHEDULE = '20 * * * *'     # db/tasks.php, unchanged by the fix
 STAT_KEYS = ('companies', 'checked', 'sent', 'failed')
-
-
-def _counters(value, keys, label):
-    require(isinstance(value, dict) and set(value) == set(keys) and
-            all(type(value[k]) is int and value[k] >= 0 for k in keys), 'reminder cron evidence malformed: ' + label)
-    return value
+GROUPS = ('a', 'd', 'c', 'outsider', 'admin')
 
 
 def _diagnostic(text, limit=2000):
@@ -85,40 +84,89 @@ def _diagnostic(text, limit=2000):
     return text[-limit:] if text else '(empty)'
 
 
-def reminder_cron(returncode, stdout, stderr, evidence_text, members=2):
-    """Strict acceptance of the reminder cron fixture: exit code, the separate JSON evidence and the task trace."""
-    require(returncode == 0, 'reminder cron fixture exited with %r; stderr: %s; stdout: %s'
-            % (returncode, _diagnostic(stderr), _diagnostic(stdout)))
-    require(evidence_text is not None and evidence_text.strip(), 'reminder cron evidence file is missing or empty')
+def _counters(value, keys, label):
+    require(isinstance(value, dict) and set(value) == set(keys) and
+            all(type(value[k]) is int and value[k] >= 0 for k in keys), 'reminder evidence malformed: ' + label)
+    return value
+
+
+def fixture_result(mode, returncode, stdout, stderr, evidence_text):
+    """One fixture phase: exit 0, nothing on stdout/stderr, the whole evidence file as strict JSON."""
+    require(returncode == 0, 'reminder fixture %s exited with %r; stderr: %s; stdout: %s'
+            % (mode, returncode, _diagnostic(stderr), _diagnostic(stdout)))
+    require(not (stdout or '').strip() and not (stderr or '').strip(),
+            'reminder fixture %s wrote output; stdout: %s; stderr: %s' % (mode, _diagnostic(stdout), _diagnostic(stderr)))
+    require(evidence_text is not None and evidence_text.strip(), 'reminder fixture %s evidence file is missing or empty' % mode)
     try:
         evidence = json.loads(evidence_text)
     except ValueError as error:
-        raise RuntimeError('reminder cron evidence is not strict JSON: %s' % error)
-    require(isinstance(evidence, dict) and evidence.get('status') == 'PASS' and evidence.get('version') == 2026112401
-            and evidence.get('task_registered') is True and evidence.get('provider_registered') is True,
-            'reminder cron evidence missing')
-    counts = {k: _counters(evidence.get(k), ('notifications', 'messages', 'admin'), k) for k in REMINDER_COUNTS}
-    runs = {k: _counters(evidence.get(k), STAT_KEYS, k) for k in REMINDER_RUNS}
-    require(runs['run1']['sent'] == members and runs['run1']['failed'] == 0, 'first run did not remind each member once')
-    for kind in ('notifications', 'messages'):
-        require(counts['after_run1'][kind] - counts['before'][kind] == members, 'first run rows/messages mismatch')
-    require(runs['run2']['sent'] == 0 and runs['run3_later_same_morning']['sent'] == 0 and
-            runs['run2']['failed'] == 0 and runs['run3_later_same_morning']['failed'] == 0, 'repeated run sent again')
-    require(counts['after_repeats'] == counts['after_run1'], 'repeated run changed notifications or messages')
-    require(counts['after_task2'] == counts['after_task1'], 'second scheduled task execution duplicated')
-    require(counts['after_task2']['admin'] == 0, 'a non-member administrator was reminded')
-    # stdout: exactly the two traces of the scheduled task, nothing else (no notice, debugging or skipped send).
+        raise RuntimeError('reminder fixture %s evidence is not strict JSON: %s' % (mode, error))
+    require(isinstance(evidence, dict), 'reminder fixture %s evidence is not an object' % mode)
+    return evidence
+
+
+def task_run(label, returncode, stdout, stderr):
+    """One run of the registered task through admin/cli/scheduled_task.php: completed, exactly one counter line."""
+    require(returncode == 0, 'scheduled task run %s exited with %r; stderr: %s; stdout: %s'
+            % (label, returncode, _diagnostic(stderr), _diagnostic(stdout)))
+    require(not (stderr or '').strip(), 'scheduled task run %s wrote stderr: %s' % (label, _diagnostic(stderr)))
     lines = (stdout or '').splitlines()
-    require(len(lines) == 2 and all(line.startswith(TASK_TRACE) for line in lines),
-            'unexpected reminder cron stdout: %s' % _diagnostic(stdout))
-    traces = []
-    for line in lines:
-        try:
-            traces.append(_counters(json.loads(line[len(TASK_TRACE):]), STAT_KEYS, 'task trace'))
-        except ValueError:
-            raise RuntimeError('reminder task trace is not strict JSON: %s' % _diagnostic(line))
-    require(all(t['failed'] == 0 for t in traces), 'scheduled task reported a failed reminder')
-    require(traces[1]['sent'] == 0, 'second scheduled task execution sent again')
-    require(counts['after_task1']['notifications'] - counts['after_repeats']['notifications'] == traces[0]['sent'],
-            'scheduled task trace does not match the stored reminders')
-    return evidence, traces
+    traces = [line for line in lines if line.startswith(TASK_TRACE)]
+    others = [line for line in lines if not line.startswith(TASK_TRACE)]
+    require(len(traces) == 1 and any(TASK_COMPLETE in line for line in others) and
+            not any('fail' in line.lower() or 'skipped' in line.lower() for line in others),
+            'scheduled task run %s did not complete cleanly: %s' % (label, _diagnostic(stdout)))
+    try:
+        trace = json.loads(traces[0][len(TASK_TRACE):])
+    except ValueError:
+        raise RuntimeError('scheduled task run %s trace is not strict JSON: %s' % (label, _diagnostic(traces[0])))
+    trace = _counters(trace, STAT_KEYS, 'task trace ' + label)
+    require(trace['failed'] == 0, 'scheduled task run %s reported a failed reminder' % label)
+    return trace
+
+
+def reminder_regression(p):
+    """Accept the whole sequence: 00:15 window and its registered run first, then the direct service checks."""
+    setup = p['setup']
+    require(setup.get('status') == 'PASS' and setup.get('version') == 2026112401 and setup.get('task_registered') is True
+            and setup.get('provider_registered') is True, 'reminder setup evidence missing')
+    require(setup.get('schedule') == SCHEDULE, 'registered schedule changed: %r' % setup.get('schedule'))
+    require(setup.get('deadline') == DEADLINE_0015 and setup.get('window_start') == DEADLINE_0015 - 3600,
+            'unexpected 00:15 deadline or window')
+    run = setup.get('registered_run')
+    require(type(run) is int and setup['window_start'] <= run < DEADLINE_0015, 'no registered run inside the window')
+    require(len(setup.get('a', [])) == 2 and len(setup.get('d', [])) == 2 and len(setup.get('c', [])) == 1,
+            'unexpected synthetic membership')
+    require(abs(p['clock'] - p['clock_expected']) <= 120, 'faketime did not move the PHP clock')
+    counts = {}
+    for name in ('before', 'after_boundary', 'after_run', 'after_repeat', 'after_service'):
+        evidence = p[name]
+        require(set(evidence) == set(GROUPS), 'reminder counts malformed: ' + name)
+        counts[name] = {g: _counters(evidence[g], ('notifications', 'messages'), name + '.' + g) for g in GROUPS}
+    zero = {'notifications': 0, 'messages': 0}
+    two = {'notifications': 2, 'messages': 2}
+    require(all(counts['before'][g] == zero for g in GROUPS), 'synthetic data is not clean before the task')
+    # The deadline itself and after it: the registered task sends nothing.
+    require(p['task_deadline']['sent'] == 0 and p['task_after_deadline']['sent'] == 0,
+            'reminder sent at or after the deadline')
+    require(counts['after_boundary'] == counts['before'], 'rows changed at or after the deadline')
+    # The registered run inside the window, before any direct service call: one reminder per member of A.
+    require(p['task_run']['sent'] == 2, 'registered task did not remind each member once: %r' % p['task_run'])
+    require(counts['after_run']['a'] == two, 'not one BMS row and one Moodle message per member')
+    require(all(counts['after_run'][g] == zero for g in ('d', 'c', 'outsider', 'admin')),
+            'reminder reached a non-member, a calendar-off company or another deadline')
+    require(p['task_repeat']['sent'] == 0 and counts['after_repeat'] == counts['after_run'],
+            'repeated registered run sent again')
+    service = {k: _counters(p['service'].get(k), STAT_KEYS, k)
+               for k in ('daytime_run1', 'daytime_run2', 'daytime_later', 'a_window_again')}
+    require(all(s['failed'] == 0 for s in service.values()), 'service reported a failed reminder')
+    require(service['daytime_run1']['sent'] == 2, 'daytime deadline did not remind each member once')
+    require(service['daytime_run2']['sent'] == 0 and service['daytime_later']['sent'] == 0 and
+            service['a_window_again']['sent'] == 0, 'repeated service run sent again')
+    require(counts['after_service']['d'] == two and counts['after_service']['a'] == two and
+            all(counts['after_service'][g] == zero for g in ('c', 'outsider', 'admin')), 'service rows/messages mismatch')
+    require(p['finish'].get('enabled_restored') is True, 'dailyreports_enabled was not restored')
+    return {'deadline': DEADLINE_0015, 'window_start': setup['window_start'], 'registered_run': run,
+            'schedule': setup['schedule'], 'server_timezone': setup.get('server_timezone'),
+            'task': {k: p[k] for k in ('task_deadline', 'task_after_deadline', 'task_run', 'task_repeat')},
+            'service': service, 'counts': counts}

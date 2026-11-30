@@ -21,9 +21,14 @@ record the verified baseline. Before the restore, `daily_reports_reminder_cron.p
 checks that the reminder reaches each member once and that repeated runs (service and the registered scheduled task)
 add no notification or message. Synthetic disposable data only.
 
-The fixture writes its evidence to a dedicated new JSON file (second argument), never to stdout: Moodle `mtrace()`
-writes straight to STDOUT with `fwrite()`, which `ob_start()` does not capture, so the task's counter lines reach
-stdout (run 46245994829 failed on exactly that with `JSONDecodeError`). `daily_reports_upgrade_policy.reminder_cron()`
-accepts only exit code 0, the whole evidence file as strict JSON (no extraction from mixed output) with the same send,
-counter and duplicate checks, and a stdout of exactly the two task traces (`failed` 0, second run `sent` 0, first run
-equal to the stored increase). Exit code, stdout and stderr are kept in `public/reminder-cron-output.txt`.
+Reminder regression (owner finding #176, 30.11.2026: a 00:15 Moscow deadline had a 00:00-00:15 window and no run of
+the hourly task at :20). `daily_reports_reminder_cron.php` runs in separate phases (`setup`, `count`, `service`,
+`finish`); each writes its evidence to its own new JSON file and prints nothing. Company A has a 00:15 deadline, D the
+usual 12:00, C a switched-off calendar, plus a non-member user and the site administrator. On clean data, before any
+direct service call, the registered task runs through the standard `admin/cli/scheduled_task.php` under libfaketime:
+at the deadline and 5 minutes after it (nothing), at the registered run inside the window that `setup` computes from
+the unchanged schedule (one BMS row and one Moodle message per member of A) and again (nothing). Then the service is
+called for D's 12:00 deadline and repeated. `daily_reports_upgrade_policy.reminder_regression()` accepts only exit
+code 0, empty fixture output, strict JSON evidence, completed task runs with exactly one counter line
+(`mtrace()` writes straight to STDOUT, which `ob_start()` does not capture; run 46245994829 failed on that) and the
+exact counts. Every command with exit code, stdout and stderr is kept in `public/reminder-cron-output.txt`.
