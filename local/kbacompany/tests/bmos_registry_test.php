@@ -701,4 +701,73 @@ final class bmos_registry_test extends \advanced_testcase {
             $this->assertSame(0, $DB->count_records($table), $table);
         }
     }
+
+    /**
+     * #205 Codex HOLD on #201: the assigned and the former sponsor are named in audit details written by someone
+     * else. Export returns those events to each person; erasure keeps the events and replaces only that person's id.
+     */
+    public function test_s29_privacy_sponsor_ids_in_audit_details_written_by_others(): void {
+        global $DB;
+        $f = $this->fixture();
+        $uuid = $this->agent($f);
+        $sponsor = (int)$f['sponsor']->id;
+        $employee = (int)$f['employee']->id;
+        $author = (int)$f['manager1']->id;
+        registry::change_sponsor($f['company'], $uuid, $this->revision('local_kbacompany_wprincipal', $uuid),
+            $employee, $this->as($f['manager1']));
+        $events = function() use ($DB, $uuid): array {
+            $rows = [];
+            foreach ($DB->get_records('local_kbacompany_wpaudit', ['principaluuid' => $uuid], 'revision ASC') as $row) {
+                $rows[$row->eventname] = $row;
+            }
+            return $rows;
+        };
+        $before = $events();
+        $total = $DB->count_records('local_kbacompany_wpaudit', ['principaluuid' => $uuid]);
+        $this->assertSame($author, (int)$before['registered']->actoruserid);
+        $this->assertSame($author, (int)$before['sponsor_changed']->actoruserid);
+        $this->assertSame($sponsor, json_decode($before['registered']->details, true)['sponsoruserid']);
+        $this->assertSame(['from' => $sponsor, 'to' => $employee],
+            json_decode($before['sponsor_changed']->details, true));
+        // The former sponsor is no longer in any user column, only in details written by manager1.
+        $this->assertSame($employee, (int)$DB->get_field('local_kbacompany_wprincipal', 'sponsoruserid',
+            ['uuid' => $uuid]));
+        $system = \context_system::instance();
+        $this->assertContains((int)$system->id, $this->context_ids($f['sponsor']));
+        $exported = function(\stdClass $user) use ($system): array {
+            writer::reset();
+            provider::export_user_data(new approved_contextlist($user, 'local_kbacompany', [$system->id]));
+            $data = writer::with_context($system)->get_data([get_string('bmos_privacy_registry', 'local_kbacompany')]);
+            $names = [];
+            foreach (($data->local_kbacompany_wpaudit ?? []) as $row) {
+                $names[] = $row->eventname;
+            }
+            return $names;
+        };
+        $this->assertSame(['registered', 'sponsor_changed'], $exported($f['sponsor']));
+        $this->assertSame(['sponsor_changed'], $exported($f['employee']));
+        $this->assertSame([], $exported($f['manager2']));
+
+        $this->setAdminUser();
+        provider::delete_data_for_user(new approved_contextlist($f['sponsor'], 'local_kbacompany', [$system->id]));
+        $after = $events();
+        $this->assertSame($total, $DB->count_records('local_kbacompany_wpaudit', ['principaluuid' => $uuid]));
+        $this->assertSame(array_keys($before), array_keys($after));
+        foreach ($after as $name => $row) {
+            $this->assertSame((int)$before[$name]->id, (int)$row->id, $name);
+            $this->assertSame((int)$before[$name]->revision, (int)$row->revision, $name);
+            $this->assertSame($author, (int)$row->actoruserid, $name);
+            $this->assertNotContains($sponsor, json_decode($row->details, true), $name);
+        }
+        $this->assertSame(['principaltype' => 'agent', 'sponsoruserid' => 0, 'status' => 'draft'],
+            json_decode($after['registered']->details, true));
+        $this->assertSame(['from' => 0, 'to' => $employee], json_decode($after['sponsor_changed']->details, true));
+        $this->assertNotContains((int)$system->id, $this->context_ids($f['sponsor']));
+        $this->assertSame([], $exported($f['sponsor']));
+
+        provider::delete_data_for_user(new approved_contextlist($f['employee'], 'local_kbacompany', [$system->id]));
+        $this->assertSame(['from' => 0, 'to' => 0], json_decode($events()['sponsor_changed']->details, true));
+        $this->assertNotContains((int)$system->id, $this->context_ids($f['employee']));
+        $this->assertSame($total, $DB->count_records('local_kbacompany_wpaudit', ['principaluuid' => $uuid]));
+    }
 }

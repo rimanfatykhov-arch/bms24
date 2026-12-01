@@ -14,7 +14,7 @@
 | Общие правила | `bmos_registry` | Фильтр компании в SQL; ссылка на чужую или несуществующую запись — одна ошибка `bmos_error_notavailable`; lock `bmos_principal_<uuid>` берётся первым, затем одна транзакция с изменением и `authzrevision + 1` (A0_03 §2) |
 | Контекст | `principal_context_service::context(companyuuid, principaluuid)`, `principal_context` | Параллельно `company_context_service`; human-путь не меняется. Нет `userid`, токена, сессии. Активный `ai_agent`, спонсор — действующий член компании, иначе отказ без раскрытия существования |
 | Право | `principal_permission::can(context, object_type, action, resource)` | Deny by default, форма RBAC 2.0. Каждый вызов заново строит контекст из БД и сравнивает `authzrevision`; гранты и занятость читаются с фильтром компании и одним `now` |
-| Privacy | `classes/privacy/provider.php` | Метаданные, контексты, экспорт и удаление по человеку для всех полей с Moodle user id |
+| Privacy | `classes/privacy/provider.php` | Метаданные, контексты, экспорт и удаление по человеку для всех полей с Moodle user id. ID назначенного и бывшего спонсора в `wpaudit.details` событий `registered` и `sponsor_changed`, записанных другим автором, тоже экспортируются этому человеку; при удалении событие остаётся, а его ID в `details` заменяется на 0 (HOLD Codex #205 по #201) |
 
 ## 2. Решения реализации (уточнения черновика A0)
 
@@ -76,6 +76,7 @@
 | `test_s35_agent_mode_occupancy_needs_a_second_person` | S35.1 |
 | `test_s19_registries_have_no_secret_fields` | S19.1 (часть P; сканер секретов CI — отдельно) |
 | `test_s29_privacy_export_and_erasure_by_person` | S29.1 |
+| `test_s29_privacy_sponsor_ids_in_audit_details_written_by_others` | S29.1: спонсор в `details` чужих событий — экспорт и удаление без сырого ID, история сохраняется |
 
 Upgrade-часть S28.1 на реальных движках — upgrade-репетиция CI с опубликованного #197 (`2026112301`) через шаг R5a `2026112400` (main `74e00c4`) и
 `local/kbacompany/cli/test_schema_parity_2026110890.php`. Статус каждого сценария — только по фактическому прогону на
