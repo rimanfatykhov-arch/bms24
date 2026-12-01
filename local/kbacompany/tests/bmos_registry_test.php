@@ -759,7 +759,7 @@ final class bmos_registry_test extends \advanced_testcase {
             $this->assertSame($author, (int)$row->actoruserid, $name);
             $this->assertNotContains($sponsor, json_decode($row->details, true), $name);
         }
-        $this->assertSame(['principaltype' => 'agent', 'sponsoruserid' => 0, 'status' => 'draft'],
+        $this->assertSame(['principaltype' => registry::TYPE_AGENT, 'sponsoruserid' => 0, 'status' => 'draft'],
             json_decode($after['registered']->details, true));
         $this->assertSame(['from' => 0, 'to' => $employee], json_decode($after['sponsor_changed']->details, true));
         $this->assertNotContains((int)$system->id, $this->context_ids($f['sponsor']));
