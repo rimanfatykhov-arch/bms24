@@ -1,6 +1,6 @@
 {
   "contract": "bms24.cloud.registry_overlay",
-  "contract_version": "0.1.1",
+  "contract_version": "0.1.2",
   "status": "PROPOSED",
   "authority": {
     "logical_model": "cloud/contracts/registry/v0.1/imported/bms_cloud_registry_mvp_v0.1.json",
@@ -65,7 +65,7 @@
     {"id": "INV_DUPLICATE_UNIQUE_KEY", "source": "package unique_constraints (incl. CloudWorkspace.slug, WorkspaceCompanyLink workspace+company+status)", "text": "declared unique keys are unique"},
     {"id": "INV_DANGLING_REFERENCE", "source": "package foreign_keys; extension keys", "text": "every internal reference and every extension key resolves"},
     {"id": "INV_PRIMARY_LINK", "source": "package invariant 'exactly one active Primary WorkspaceCompanyLink'; CloudWorkspace.primary_company_uuid note", "text": "at most one active primary link per workspace; exactly one for provisioning/active/degraded/suspended/closing; primary_company_uuid, when set, equals it"},
-    {"id": "INV_CROSS_WORKSPACE_REFERENCE", "source": "REG-001 §48, CLOUD-001 §21", "text": "a company referenced by a workspace-scoped object is actively linked to that workspace; a company is active primary in at most one workspace; audit workspace matches target workspace"},
+    {"id": "INV_CROSS_WORKSPACE_REFERENCE", "source": "REG-001 §48, CLOUD-001 §21", "text": "a company referenced by a workspace-scoped object is actively linked to that workspace; a company is active primary in at most one workspace; audit workspace matches target workspace; a commercial event result and a provisioning job target are owned by the event/job workspace (shared or customer-level records are never claimable)"},
     {"id": "INV_IMMUTABLE_FIELD", "source": "package immutable primary keys; package invariant 'workspace_uuid is immutable'; overlay immutable_extension (X07)", "text": "immutable fields are never changed by a mutation"},
     {"id": "INV_SOFT_DELETE_ONLY", "source": "package invariant 'must not cascade-delete ... historical Registry records'; REG-001 §47", "text": "registry records are never deleted"},
     {"id": "INV_AUDIT_MISSING", "source": "package invariant 'All Control Plane mutations create AuditEvent records'", "text": "every registry object has at least one audit event targeting it"},

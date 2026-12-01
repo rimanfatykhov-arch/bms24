@@ -163,6 +163,54 @@ class SemanticTests(ContextMixin, unittest.TestCase):
         payload["entitlement_snapshots"][0]["codes"].append("erp.application")
         self.assertEqual(self.codes_for(payload), ["INV_SNAPSHOT_MISMATCH"])
 
+    # Codex review of ea34a16 (#205): ownership of commercial results and job targets, impossible dates.
+    def _ws(self, payload, letter):
+        return [w["workspace_uuid"] for w in payload["registry"]["workspaces"] if w["workspace_uuid"].startswith(letter)][0]
+
+    def test_commercial_result_of_other_workspace_rejected(self):
+        payload = self.base_payload()
+        event = dict(payload["commercial_events"][0], delivery_id="d-a", workspace_uuid=self._ws(payload, "a"), idempotency_key="k-a")
+        payload["commercial_events"].append(event)
+        self.assertEqual(self.codes_for(payload), ["INV_CROSS_WORKSPACE_REFERENCE"])
+
+    def test_commercial_event_for_unknown_workspace_is_dangling(self):
+        payload = self.base_payload()
+        payload["commercial_events"][0]["workspace_uuid"] = "b0000000-000b-4000-8000-000000000999"
+        self.assertEqual(self.codes_for(payload), ["INV_DANGLING_REFERENCE"])
+
+    def test_job_target_instance_of_other_workspace_rejected(self):
+        payload = self.base_payload()
+        job = payload["registry"]["provisioning_jobs"][0]
+        erp_a = [i for i in payload["registry"]["application_instances"]
+                 if i["application_code"] == "erp" and i.get("workspace_uuid") == self._ws(payload, "a")][0]
+        job["target_type"], job["target_id"] = "application_instance", erp_a["instance_uuid"]
+        self.assertEqual(self.codes_for(payload), ["INV_CROSS_WORKSPACE_REFERENCE"])
+
+    def test_job_target_shared_instance_rejected(self):
+        payload = self.base_payload()
+        job = payload["registry"]["provisioning_jobs"][0]
+        shared = [i for i in payload["registry"]["application_instances"] if i.get("workspace_uuid") is None][0]
+        job["target_type"], job["target_id"] = "application_instance", shared["instance_uuid"]
+        self.assertEqual(self.codes_for(payload), ["INV_CROSS_WORKSPACE_REFERENCE"])
+
+    def test_job_target_other_workspace_rejected(self):
+        payload = self.base_payload()
+        job = payload["registry"]["provisioning_jobs"][0]
+        job["target_type"], job["target_id"] = "workspace", self._ws(payload, "a")
+        self.assertNotEqual(job["workspace_uuid"], job["target_id"])
+        self.assertEqual(self.codes_for(payload), ["INV_CROSS_WORKSPACE_REFERENCE"])
+
+    def test_impossible_dates_are_schema_format_not_traceback(self):
+        for value in ("2026-02-30T00:00:00Z", "2026-02-29T00:00:00Z", "2026-11-01T24:00:00Z",
+                      "2026-11-01T10:60:00Z", "2026-11-01T10:00:00+24:00", "2026-13-01T00:00:00Z"):
+            payload = self.base_payload()
+            payload["as_of"] = value
+            with self.subTest(as_of=value):
+                self.assertEqual(self.codes_for(payload), ["SCHEMA_FORMAT"])
+        registry_date = self.base_payload()
+        registry_date["registry"]["customers"][0]["created_at"] = "2026-04-31T00:00:00Z"
+        self.assertEqual(self.codes_for(registry_date), ["SCHEMA_FORMAT"])
+
 
 class CliTests(unittest.TestCase):
     def test_no_command_is_usage_error(self):
@@ -236,6 +284,15 @@ class SchemaSubsetTests(unittest.TestCase):
         self.assertEqual(schema.validate(None), [])
         self.assertEqual(schema.validate("x"), [])
         self.assertEqual([e[0] for e in schema.validate("y")], ["SCHEMA_PATTERN"])
+
+    def test_date_time_format_is_a_real_instant(self):
+        schema = cc.Schema({"type": "string", "format": "date-time"})
+        for good in ("2028-02-29T00:00:00Z", "2026-11-01T23:59:59.5+14:00", "2026-11-01T00:00:00-23:59"):
+            self.assertEqual(schema.validate(good), [], good)
+        for bad_value in ("2026-02-29T00:00:00Z", "2026-02-30T00:00:00Z", "2026-11-01T24:00:00Z",
+                          "2026-11-01T00:00:60Z", "2026-11-01T00:00:00+24:00", "2026-11-01T00:00:00+05:60",
+                          "0000-01-01T00:00:00Z"):
+            self.assertEqual([e[0] for e in schema.validate(bad_value)], ["SCHEMA_FORMAT"], bad_value)
 
     def test_boolean_is_not_integer(self):
         self.assertEqual([e[0] for e in cc.Schema({"type": "integer"}).validate(True)], ["SCHEMA_TYPE"])

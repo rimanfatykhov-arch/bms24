@@ -1,4 +1,4 @@
-# BMS Cloud — CLOUD-1a contracts and offline validator (v0.1.1, PROPOSED)
+# BMS Cloud — CLOUD-1a contracts and offline validator (v0.1.2, PROPOSED)
 
 Scope per the CLOUD-1a v0.1 specification in issue #204 (comment 7236767050), built on
 CLOUD-0 (#207, Codex PASS on `b030331`) and owner decisions OD-1/3/6/7/8/9.
@@ -93,10 +93,10 @@ granularity) and C9 (format assertion).
 | Positive: ERP needs link | P01 (B ERP active, linked); N12 |
 | Positive: closed workspace job only after explicit reactivation | P04; N13 |
 | Audit / handler checks at contract level | N17, N19, N22; N23, N26 |
-| Negative: cross-tenant A→B | N01 (+ audit-scope test) |
+| Negative: cross-tenant A→B | N01, N31 commercial result of another workspace, N32 job target of another workspace (+ audit-scope, shared-target and workspace-target tests) |
 | Negative: immutable workspace UUID change | N02 |
 | Negative: dangling reference | N03 (+ dangling extension test) |
-| Negative: invalid enum | N04 (REG-002 enum) |
+| Negative: invalid enum / format | N04 (REG-002 enum); N33 impossible date `2026-02-30` → `SCHEMA_FORMAT`, no traceback (+ leap-day, hour/offset bounds tests) |
 | Negative: ambiguous legacy mapping | N05 |
 | Negative: dependency / bundle cycle | N06 / N07 |
 | Negative: conflicting idempotency key | N08 (+ job-level test), N09 |

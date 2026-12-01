@@ -21,7 +21,7 @@ import re
 import sys
 import zipfile
 
-VALIDATOR_VERSION = "0.1.1"
+VALIDATOR_VERSION = "0.1.2"
 EXIT_OK, EXIT_VIOLATIONS, EXIT_USAGE = 0, 1, 2
 
 CLOUD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -98,10 +98,24 @@ def ts(value):
     year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
     offset = datetime.timedelta(0)
     if match.group(7) != "Z":
+        if int(match.group(9)) > 23 or int(match.group(10)) > 59:
+            raise ValueError("UTC offset out of range: %s" % match.group(7))
         offset = datetime.timedelta(hours=int(match.group(9)), minutes=int(match.group(10)))
         if match.group(8) == "-":
             offset = -offset
     return datetime.datetime(year, month, day, hour, minute, second, tzinfo=datetime.timezone(offset))
+
+
+def format_ok(name, value):
+    """Shape check plus, for date-time, a real calendar date/time and offset (no traceback on 2026-02-30)."""
+    if not FORMATS[name].match(value):
+        return False
+    if name == "date-time":
+        try:
+            ts(value)
+        except (ValueError, OverflowError):
+            return False
+    return True
 
 
 # --------------------------------------------------------------------------- schema
@@ -187,7 +201,7 @@ class Schema:
                 out.append(("SCHEMA_PATTERN", where, "%r does not match %s" % (value, node["pattern"])))
             if "minLength" in node and len(value) < node["minLength"]:
                 out.append(("SCHEMA_MIN_LENGTH", where, "too short"))
-            if "format" in node and not FORMATS[node["format"]].match(value):
+            if "format" in node and not format_ok(node["format"], value):
                 out.append(("SCHEMA_FORMAT", where, "%r is not %s" % (value, node["format"])))
         if _is_type(value, "number"):
             if "minimum" in node and value < node["minimum"]:
@@ -592,6 +606,15 @@ def check_payload(payload, ctx, report, scope, catalog=None):
     def ref_ok(entity, value):
         return value in index.get(entity, {})
 
+    def owning_workspace(entity, value):
+        """Workspace that owns a resolved record: the workspace itself, else its workspace_uuid (None = shared).
+
+        Records of entities without a workspace_uuid field (e.g. customer) are not workspace-scoped and are
+        reported as owned by nobody, so a workspace-bound job or event can never claim them."""
+        if entity == "workspace":
+            return value
+        return index[entity][value][1].get("workspace_uuid")
+
     for name, entity in model.entities.items():
         for field, target in entity["references"].items():
             for rid, (path, record) in index[name].items():
@@ -741,8 +764,12 @@ def check_payload(payload, ctx, report, scope, catalog=None):
         if job_ext and job_ext["handler"] not in handlers:
             report.add("INV_UNKNOWN_HANDLER", scope, "/extensions/provisioning_jobs/%s/handler" % jid, "undeclared handler %s" % job_ext["handler"])
         target = job.get("target_id")
-        if target is not None and job["target_type"] in model.entities and not ref_ok(job["target_type"], target):
-            report.add("INV_DANGLING_REFERENCE", scope, path + "/target_id", "unknown %s" % job["target_type"])
+        if target is not None and job["target_type"] in model.entities:
+            if not ref_ok(job["target_type"], target):
+                report.add("INV_DANGLING_REFERENCE", scope, path + "/target_id", "unknown %s" % job["target_type"])
+            elif owning_workspace(job["target_type"], target) != job["workspace_uuid"]:
+                report.add("INV_CROSS_WORKSPACE_REFERENCE", scope, path + "/target_id",
+                           "%s is not owned by the job workspace" % job["target_type"])
         key = (job["workspace_uuid"], job["operation"], job["idempotency_key"])
         scopes.setdefault(key, []).append((path, job_ext.get("request_hash")))
         ws = workspaces.get(job["workspace_uuid"])
@@ -762,8 +789,13 @@ def check_payload(payload, ctx, report, scope, catalog=None):
     for pos, event in enumerate(payload.get("commercial_events", [])):
         key = (event["workspace_uuid"], event["operation"], event["idempotency_key"])
         deliveries.setdefault(key, []).append(("/commercial_events/%d" % pos, event))
-        if not ref_ok(event["result_type"], event["result_uuid"]):
+        if not ref_ok("workspace", event["workspace_uuid"]):
+            report.add("INV_DANGLING_REFERENCE", scope, "/commercial_events/%d/workspace_uuid" % pos, "unknown workspace")
+        elif not ref_ok(event["result_type"], event["result_uuid"]):
             report.add("INV_DANGLING_REFERENCE", scope, "/commercial_events/%d/result_uuid" % pos, "unknown result %s" % event["result_type"])
+        elif owning_workspace(event["result_type"], event["result_uuid"]) != event["workspace_uuid"]:
+            report.add("INV_CROSS_WORKSPACE_REFERENCE", scope, "/commercial_events/%d/result_uuid" % pos,
+                       "%s result is not owned by the event workspace" % event["result_type"])
     for key, events in deliveries.items():
         if len({e["request_hash"] for _, e in events}) > 1:
             for path, _ in events[1:]:
