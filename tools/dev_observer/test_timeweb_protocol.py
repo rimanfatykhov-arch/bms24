@@ -7,7 +7,7 @@ import unittest
 
 from runner import LIMIT, RESULT_SCHEMA
 from timeweb_protocol import (
-    FAKE_ENDPOINT, RESULT, SYNTHETIC_INSTRUCTIONS, SYNTHETIC_PROMPT, ProtocolError, canonical_json, disabled_capabilities_only,
+    FAKE_ENDPOINT, RESULT, SYNTHETIC_INSTRUCTIONS, SYNTHETIC_PROMPT, ProtocolError, canonical_json,
     parse_response, project_request, reserve_cost, select_profile,
 )
 
@@ -68,11 +68,6 @@ def request(model=None):
         "model": model["requested_model_id"],
         "stream": True,
         "store": False,
-        "reasoning": None,
-        "tools": [],
-        "tool_choice": "none",
-        "parallel_tool_calls": False,
-        "include": [],
         "text": {"format": {"type": "json_schema", "name": "codex_output_schema",
                             "strict": True, "schema": RESULT_SCHEMA}},
     })
@@ -80,7 +75,7 @@ def request(model=None):
 
 def golden_request(model=None):
     return {
-        **json.loads(request(model)), "tool_choice": "auto", "parallel_tool_calls": True,
+        **json.loads(request(model)), "tools": [], "tool_choice": "auto", "parallel_tool_calls": True,
         "include": ["reasoning.encrypted_content"], "reasoning": {"effort": "none"},
         "prompt_cache_key": "12345678-1234-1234-1234-123456789abc",
         "client_metadata": {"thread_id": "12345678-1234-1234-1234-123456789abc"},
@@ -92,9 +87,13 @@ def rejected_golden_requests(model=None):
         ("tools", [{"type": "function", "name": "fixture_sentinel"}], "CLI_CAPABILITY_NOT_ALLOWED"),
         ("tools", {}, "CLI_CAPABILITY_NOT_ALLOWED"),
         ("tool_choice", "required", "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("tool_choice", "none", "CLI_CAPABILITY_NOT_ALLOWED"),
         ("parallel_tool_calls", 1, "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("parallel_tool_calls", False, "CLI_CAPABILITY_NOT_ALLOWED"),
         ("reasoning", {"effort": "none", "summary": "auto"}, "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("reasoning", None, "CLI_CAPABILITY_NOT_ALLOWED"),
         ("include", ["reasoning.encrypted_content", "unknown"], "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("include", [], "CLI_CAPABILITY_NOT_ALLOWED"),
         ("prompt_cache_key", "fixture_canary", "CLIENT_METADATA_INVALID"),
         ("client_metadata", {"unknown": "fixture_canary"}, "CLIENT_METADATA_INVALID"),
         ("client_metadata", {"thread_id": {}}, "CLIENT_METADATA_INVALID"),
@@ -239,7 +238,7 @@ class TimewebProtocolTest(unittest.TestCase):
             with self.subTest(key=key):
                 self.rejected(code, reserve_cost, record(), {**limits(), key: value})
 
-    def test_t21_projection_preserves_approved_input_and_strips_disabled_fields(self):
+    def test_t21_projection_preserves_approved_input_and_caps_output(self):
         projected = project_request(record(), limits(), request())
         self.assertEqual(projected, canonical_json({
             **input_fields(), "model": record()["requested_model_id"], "stream": True, "store": False,
@@ -247,8 +246,6 @@ class TimewebProtocolTest(unittest.TestCase):
         }))
 
     def test_t21_projection_rejects_capabilities_outside_the_pinned_golden(self):
-        self.assertTrue(disabled_capabilities_only({}))
-        self.assertTrue(disabled_capabilities_only(json.loads(request())))
         cases = (
             ("tool_choice", "required"), ("include", ["unknown"]), ("reasoning", {}),
             ("tools", [{"type": "function", "name": "fixture_sentinel"}]), ("parallel_tool_calls", "true"),
@@ -257,7 +254,6 @@ class TimewebProtocolTest(unittest.TestCase):
         for key, value in cases:
             with self.subTest(key=key):
                 broken = {**json.loads(request()), key: value}
-                self.assertFalse(disabled_capabilities_only(broken))
                 self.rejected("CLI_CAPABILITY_NOT_ALLOWED", project_request, record(), limits(), canonical_json(broken))
         alpha_shape = {**json.loads(request()), "tool_choice": "auto",
                        "include": ["reasoning.encrypted_content"], "reasoning": {}}

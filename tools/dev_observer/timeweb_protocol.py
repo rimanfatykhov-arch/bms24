@@ -33,13 +33,9 @@ TARIFF_FIELDS = {
     "currency", "date", "source", "input_kopecks_per_million", "output_kopecks_per_million"
 }
 LIMIT_FIELDS = {"max_calls", "max_input", "max_output", "max_total", "max_kopecks"}
-DISABLED_FIELDS = {
-    "tools": [], "tool_choice": "none", "parallel_tool_calls": False, "include": [], "reasoning": None
-}
 REQUEST_FIELDS = {"model", "stream", "store", "text", "input"}
 INPUT_FIELDS = ("input", "instructions")
 REQUEST_OPTIONAL_FIELDS = {"instructions", "max_output_tokens"}
-GOLDEN_FIELDS = set(DISABLED_FIELDS) | {"prompt_cache_key", "client_metadata"}
 CLIENT_METADATA_FIELDS = {
     "root_turn_id", "session_id", "thread_id", "turn_id", "x-codex-installation-id",
     "x-codex-turn-metadata", "x-codex-window-id",
@@ -50,6 +46,7 @@ SERVICE_FIELDS = {"request_country", "access_programs"}
 GOLDEN_OPTIONS = {
     "tool_choice": "auto", "parallel_tool_calls": True, "include": ["reasoning.encrypted_content"],
 }
+GOLDEN_FIELDS = set(GOLDEN_OPTIONS) | {"tools", "reasoning", "prompt_cache_key", "client_metadata"}
 TOOLS_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
 REASONING_SHA256 = "46f7c4181ee20025527d6d8982728a568fdd15ca8425e2965a2b2d7eff5275e2"
 REASONING_EFFORTS = {"minimal", "low", "medium", "high", "xhigh"}
@@ -86,7 +83,7 @@ def projection_sha256():
         "client_metadata_fields": sorted(CLIENT_METADATA_FIELDS),
         "client_metadata_value_max_chars": CLIENT_METADATA_MAX_CHARS,
         "cache_key_pattern": SESSION.pattern, "discarded_message_id_pattern": CLIENT_MESSAGE_ID.pattern,
-        "disabled_options": DISABLED_FIELDS, "golden_options": GOLDEN_OPTIONS,
+        "golden_options": GOLDEN_OPTIONS,
         "tools_sha256": TOOLS_SHA256, "reasoning_sha256": REASONING_SHA256,
         "reasoning_efforts": sorted(REASONING_EFFORTS), "reasoning_summary": "none",
         "upstream_fields": sorted(REQUEST_FIELDS | REQUEST_OPTIONAL_FIELDS),
@@ -286,23 +283,17 @@ def _validate_schema(text):
     )
 
 
-def disabled_capabilities_only(body):
-    return all(field not in body or (type(body[field]) is type(disabled) and body[field] == disabled)
-               for field, disabled in DISABLED_FIELDS.items())
-
-
 def _validate_golden_fields(body):
     if "tools" in body:
         _require(type(body["tools"]) is list and _digest(body["tools"]) == TOOLS_SHA256,
                  "CLI_CAPABILITY_NOT_ALLOWED")
-    if "reasoning" in body and body["reasoning"] is not None:
+    if "reasoning" in body:
         _require(type(body["reasoning"]) is dict and _digest(body["reasoning"]) == REASONING_SHA256,
                  "CLI_CAPABILITY_NOT_ALLOWED")
     for field, golden in GOLDEN_OPTIONS.items():
         if field in body:
             value = body[field]
-            _require(type(value) is type(golden) and (value == golden or value == DISABLED_FIELDS[field]),
-                     "CLI_CAPABILITY_NOT_ALLOWED")
+            _require(type(value) is type(golden) and value == golden, "CLI_CAPABILITY_NOT_ALLOWED")
     if "prompt_cache_key" in body:
         _require(_matches(SESSION, body["prompt_cache_key"]), "CLIENT_METADATA_INVALID")
     if "client_metadata" in body:
