@@ -72,3 +72,16 @@ The operator pins the trusted approval digest independently. Approval schema v1 
 Add `--execute` only for an actual separately authorized pilot. Use a dedicated, disposable VM for a live run. The bounded Codex CLI session uses an ephemeral profile outside its working directory, read-only tool sandbox, no shell, hooks, web search, apps or delegation, and a fixed structured response. The runner writes the verified `result.json` and `receipt.json` outside the checkout. It stores only structured status and reason codes from adapter events, with no raw transcript capture. Local tests mock the CLI protocol and require no model access.
 
 `pilot.sqlite3` records transitions and the idempotency key. A workspace lock prevents launch and reconciliation from acting concurrently. An identical request inside its approval window returns the existing state or receipt. After expiry or interruption use `--reconcile` with the original approval and input files. It validates a saved terminal outcome if present. The CLI adapter supplies no durable lookup by the Runner key in this pilot. Missing evidence yields `RECOVERY_REQUIRED`, retaining the launch reservation. The operator must disconnect and stop the pilot VM from the hypervisor if the Runner disappears or stop is unconfirmed. Record the stopped state, revoke the dedicated model credential, and remove the disposable VM after exporting the sanitized journal and receipt. A replacement run requires separate approval and a fresh environment.
+
+## Timeweb CLI broker fixture
+
+`timeweb_runner.py` contains a separate fake-only runner. Its tests exercise model-specific approvals, strict Responses projection, synthetic SSE, and the durable one-shot ledger. The broker binds to IPv4 loopback and accepts a synthetic upstream callable. It contains no Timeweb client, account key, model fallback, or deployment command. Use distinct storage for the synthetic Control ledger and its anchor during the rollback tests.
+
+```console
+python -B -m unittest discover -s tools/dev_observer -v
+python -B -O -m unittest discover -s tools/dev_observer -v
+```
+
+For field-level diagnostics, verify the release asset and configure an isolated Linux network namespace with only `lo` up. As an unprivileged user in this namespace, run `python -B tools/dev_observer/timeweb_golden.py --cli <absolute-cli-path> --cli-sha256 <binary-sha256>`. The receiver always rejects the request. The command succeeds when it observes a single refused request and confirms process-group exit. The JSON reports C5 tool and reasoning compatibility separately and omits request values and credentials.
+
+The recorded CLI build `rust-v0.171.0-alpha.13.2` sent populated `tools`, `tool_choice: auto`, an object in `reasoning`, and `reasoning.encrypted_content` in `include`. These violate C5. This keeps the exact CLI path in HOLD. Production-grade Worker containment and anchor separation require their own infrastructure verification.
