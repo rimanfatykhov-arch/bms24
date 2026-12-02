@@ -1799,7 +1799,7 @@ class ContractTest(unittest.TestCase):
             page = {'workspace': True, 'http': 200, 'counts': shown(ea), 'planned': copy.deepcopy(planned),
                     'active': copy.deepcopy(active), 'h1': [c.OFFICE_TITLES[lang]], 'empty': [], 'create': 0,
                     'owned_shell': shell == 'owned', 'leaked': [], 'hscroll': {'scroll': width, 'inner': width},
-                    'menu': [{'uuid': company, 'current': 'page', 'visible': True}] if shell == 'owned' else []}
+                    'menu': [{'uuid': company, 'current': 'page', 'visible': True, 'block': ['office.php']}] if shell == 'owned' else []}
             case = {'shell': shell, 'width': width, 'lang': lang, 'language_installed': True, 'page': page,
                     'browser_events': [], 'server_errors': []}
             if shell == 'owned' and width == 1440:
@@ -1839,6 +1839,9 @@ class ContractTest(unittest.TestCase):
             ('office_menu_and_planned_sections', lambda o: o['cases'][0]['page']['active'][2].update(current='page')),
             ('office_menu_and_planned_sections', lambda o: o['cases'][1]['page'].update(menu=[])),
             ('office_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(current=None)),
+            # OWN-20261202-NAV-DOC-FIN: the item must be the only link of its own block, at every width.
+            ('office_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(block=['office.php', 'documents.php'])),
+            ('office_menu_and_planned_sections', lambda o: o['cases'][1]['page']['menu'][0].pop('block')),
             ('office_sections_open_canonical_pages', lambda o: o['cases'][0]['landing'][3].update(http=403)),
             ('office_sections_open_canonical_pages', lambda o: o['cases'][0].pop('landing')),
             ('office_manager_view_and_company_isolation', lambda o: o['manager']['counts'].update(documents=1)),
@@ -1890,7 +1893,7 @@ class ContractTest(unittest.TestCase):
             page = dict(figures(ma), workspace=True, http=200, planned=copy.deepcopy(planned), active=copy.deepcopy(active),
                         h1=[c.FINANCE_TITLES[lang]], empty=[], owned_shell=shell == 'owned', leaked=[],
                         shown=['a', 'b', 'c', 'd'], hscroll={'scroll': width, 'inner': width},
-                        menu=[{'uuid': company, 'current': 'page', 'visible': True}] if shell == 'owned' else [])
+                        menu=[{'uuid': company, 'current': 'page', 'visible': True, 'block': ['finance.php']}] if shell == 'owned' else [])
             case = {'shell': shell, 'width': width, 'lang': lang, 'language_installed': True, 'page': page,
                     'browser_events': [], 'server_errors': []}
             if shell == 'owned' and width == 1440:
@@ -1933,6 +1936,9 @@ class ContractTest(unittest.TestCase):
             ('finance_menu_and_planned_sections', lambda o: o['cases'][0]['page']['active'][2].update(current='page')),
             ('finance_menu_and_planned_sections', lambda o: o['cases'][1]['page'].update(menu=[])),
             ('finance_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(current=None)),
+            # OWN-20261202-NAV-DOC-FIN: the item must be the only link of its own block, at every width.
+            ('finance_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(block=['finance.php', 'financial_model.php'])),
+            ('finance_menu_and_planned_sections', lambda o: o['cases'][1]['page']['menu'][0].pop('block')),
             ('finance_sections_open_canonical_pages', lambda o: o['cases'][0]['landing'][4].update(http=403)),
             ('finance_sections_open_canonical_pages', lambda o: o['cases'][0].pop('landing')),
             ('finance_gate_and_company_isolation', lambda o: o['employee'].update(workspace=True)),
