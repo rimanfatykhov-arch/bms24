@@ -338,6 +338,7 @@ class TimewebRunnerTest(unittest.TestCase):
     def test_T21_broker_never_posts_mutated_ingress(self):
         for number, (field, body, _) in enumerate(rejected_golden_requests(self.model)):
             with self.subTest(field=field):
+                self.clock = datetime.now(timezone.utc)
                 self.approve(approval_id=f"fixture-rejected-{number}")
 
                 def rejected(_cli, port, _model, token, _cutoff, _scratch):
@@ -346,7 +347,7 @@ class TimewebRunnerTest(unittest.TestCase):
                     return {"status": "FAILED"}, True
 
                 receipt = self.run_with(rejected)
-                self.assertEqual(receipt["status"], "FAILED")
+                self.assertEqual(receipt["status"], "FAILED", receipt)
                 self.assertNotIn("request_sha256", receipt)
                 self.assertEqual(self.actual_posts, [])
 
