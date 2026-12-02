@@ -2,7 +2,7 @@
 
 Status: implementation candidate, **acceptance HOLD** until Moodle PHPUnit on MariaDB and Percona and the parallel
 harness of PR-3 pass. First written on `main` 62fdc4934b8b8a87fb8c7f21a52c56b64229e836; now synced with `main`
-b78ad00bcf522ef8c9e7231256d2ffea2753a627 (BDO-1 #206 after terminology #187), plugin 2026112400 (R5a), release 1.1.0-rc29.
+85ed6c21f757eaa933784757624d3d2d77de671f (R5b #175, FIN-W2 #186, BDO-2 #210 and CI #214 after BDO-1 #206 and terminology #187), plugin 2026112400 (R5a), release 1.1.0-rc29.
 Executor: Claude.
 
 ## Decision and scope

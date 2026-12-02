@@ -2,7 +2,7 @@
 
 Status: implementation candidate, **acceptance HOLD** until the FULL tier (MariaDB 10.11.19 and Percona 8.0.46) has run
 this harness and independent QA/security review is done. Executor: Claude. Base: PR-2 `feature/max-inbound-server`
-622707e (#179) on PR-1 (#178). Decision: owner D1–D4 of 24.11.2026 (all «А»), ADR-0012. No plugin, schema, version,
+4654eb2 (#179) on PR-1 34efbb5 (#178) with `main` 85ed6c2. Decision: owner D1–D4 of 24.11.2026 (all «А»), ADR-0012. No plugin, schema, version,
 capability, lang or UI change.
 
 ## Change

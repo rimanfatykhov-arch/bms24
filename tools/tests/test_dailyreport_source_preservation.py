@@ -85,6 +85,15 @@ R5A_MARKER=b'\n// Daily reports R5a (2026-11-24): reporting calendar and absence
 _R5A=json.loads((ROOT/'docs/reconcile/daily-reports-r5a-source-preservation.json').read_text(encoding='utf-8'))
 R5A_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5A['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+FINANCE_MARKER=b'\n// FIN-W2 Finance workspace (2026-11-24): read-only overview over existing financial model, budgets and resource gates.\n'
+_FINANCE=json.loads((ROOT/'docs/reconcile/finance-workspace-fin-w2-source-preservation.json').read_text(encoding='utf-8'))
+FINANCE_BEFORE={lang:next(r['before_sha256_lf'] for r in _FINANCE['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+                for lang in ('en','ru')}
+R5B_MARKER=b'\n// Daily reports R5b (2026-11-24): due states and "due by", owner decisions K3 and K5.\n'
+R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyreports_due_expected',b'dailyreports_due_missed',b'dailyreports_due_ontime',b'dailyreports_due_late',b'dailyreports_due_filter',b'dailyreports_due_all',b'dailyreports_due_counts',b'dailyreports_due_by',b'dailyreports_due_own_missed',b'dailyreports_due_own_notrequired']
+_R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
+R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+            for lang in ('en','ru')}
 MX_MARKER=b'\n// RC33 MAX fake-provider inbound slice (2026-11-24): restricted import, registry and refusals.\n'
 MX_KEYS=[b'kbacompany:importinbound',b'inbound_unauthenticated',b'inbound_scope_denied',b'inbound_payload_invalid',
          b'inbound_idempotency_conflict',b'inbound_retryable_unavailable',b'inbound_registry_reference',
@@ -133,6 +142,10 @@ def lang_bytes(lang):
         data,mx=data.split(MX_MARKER,1)
         mx=MX_MARKER+mx
     row=next(r for r in _TER['files'] if r['path']==name)
+    # Blocks appended after #187 (FIN-W2) are not part of the terminology file: bind #187 to the prefix before them.
+    tail=b''
+    if FINANCE_MARKER in data:
+        data,tail=data.split(FINANCE_MARKER,1); tail=FINANCE_MARKER+tail
     assert hashlib.sha256(data).hexdigest()==row['after_sha256_lf'],name
     current=data.split(b'\n')
     for rep in row['line_replacements']:
@@ -140,7 +153,7 @@ def lang_bytes(lang):
         current[rep['line']-1]=rep['before'].encode('utf-8')
     reverted=b'\n'.join(current)
     assert hashlib.sha256(reverted).hexdigest()==row['before_sha256_lf'],name
-    return reverted+mx
+    return reverted+tail+mx
 
 def current_lang(lang):
     return (ROOT/f'local/kbacompany/lang/{lang}/local_kbacompany.php').read_bytes().replace(b'\r\n',b'\n')
@@ -209,13 +222,29 @@ class Preservation(unittest.TestCase):
                                             if R5A_MARKER in office:
                                                 # R5a follows the Office block: the published file is byte-identical up to the R5a marker.
                                                 office,r5a=office.split(R5A_MARKER)
-                                                if MX_MARKER in r5a:
-                                                    # RC33 PR-2: everything up to the inbound marker is the published R5a
-                                                    # file; the inbound keys are new.
-                                                    r5a,mxb=r5a.split(MX_MARKER)
-                                                    self.assertEqual(MX_BEFORE[lang],hashlib.sha256(current_lang(lang).split(MX_MARKER)[0]).hexdigest())
-                                                    self.assertEqual(MX_KEYS,keys(mxb))
-                                                    self.assertFalse(set(MX_KEYS)&set(keys(data.split(MX_MARKER)[0])))
+                                                if FINANCE_MARKER in r5a:
+                                                    # Everything up to the FIN-W2 Finance marker is the published file ending with the daily reports R5a block; its keys are new.
+                                                    r5a,finance=r5a.split(FINANCE_MARKER)
+                                                    raw=(ROOT/f'local/kbacompany/lang/{lang}/local_kbacompany.php').read_bytes().replace(b'\r\n',b'\n')
+                                                    if R5B_MARKER in finance:
+                                                        # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
+                                                        finance,r5b=finance.split(R5B_MARKER)
+                                                        if MX_MARKER in r5b:
+                                                            # RC33 PR-2: the inbound block follows R5b; everything up to its marker is the
+                                                            # published R5b file and the inbound keys are new.
+                                                            r5b,mxb=r5b.split(MX_MARKER)
+                                                            self.assertEqual(MX_BEFORE[lang],hashlib.sha256(raw.split(MX_MARKER)[0]).hexdigest())
+                                                            self.assertEqual(MX_KEYS,keys(mxb))
+                                                            self.assertFalse(set(MX_KEYS)&set(keys(data.split(MX_MARKER)[0])))
+                                                        self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
+                                                        self.assertEqual(R5B_KEYS,keys(r5b))
+                                                        self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
+                                                    # FIN-W2 is appended to the #187 file as installed (terminology applied).
+                                                    self.assertEqual(FINANCE_BEFORE[lang],hashlib.sha256(raw.split(FINANCE_MARKER)[0]).hexdigest())
+                                                    financekeys=keys(finance)
+                                                    self.assertEqual(83,len(financekeys));self.assertEqual(len(financekeys),len(set(financekeys)))
+                                                    self.assertTrue(all(k.startswith(b'financews_') for k in financekeys))
+                                                    self.assertFalse(set(financekeys)&set(keys(data.split(FINANCE_MARKER)[0])))
                                             # The R3 file is byte-identical up to the R5a marker.
                                             self.assertEqual(R5A_BEFORE[lang],hashlib.sha256(data.split(R5A_MARKER)[0]+b'\n').hexdigest())
                                             r5akeys=keys(r5a)

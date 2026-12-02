@@ -146,6 +146,14 @@ def check(root=ROOT):
     # See docs/reconcile/terminology-cascade-std-source-preservation.json (line-by-line before/after).
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'e0d49c73c41b137f6d6927eda8afc128c30a0b30ac5917c24a443f201ca9bf47'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '07df4610a4549fe8a08b92107cdefb480796e15fe40ee371a4e36c2286cfa0e4'
+    # FIN-W2 Finance workspace (owner task 2026-11-24): financews_* RU/EN block after the terminology update (#187); read-only, default off.
+    # See docs/finance/FIN_W2_FINANCE_WORKSPACE.md.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '2d98947bc7704184d2a31887380d087f6266449f9ef3c8d813b6234096ad804e'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6b60dd6f8a4b278fe9027d05790304ba708e7addbd3ea8a35ce403910b6cda19'
+    # Daily reports R5b (owner decisions K3, K5, 24.11.2026): append the due-state block after FIN-W2 (#186 over #187).
+    # See docs/reconcile/daily-reports-r5b-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8'
     # RC33 PR-1 (owner D3 2026-11-24): shared communication write gate and notification eligibility; no lang,
     # schema or version change; N28 (COORD-D05, #205 option A) re-checks the task and Battle Plan write right under the gate.
     # See docs/reconcile/RC33_PR1_COMMUNICATION_WRITE_GATE.md.
@@ -154,8 +162,8 @@ def check(root=ROOT):
     # RC33 PR-2 (owner D1-D4 2026-11-24, ADR-0012): fixed import audience in add_participant and the append-only
     # inbound lang block. See docs/reconcile/RC33_PR2_MAX_INBOUND_SERVER.md.
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'b002d918e9dcdb6ad39244e0bef04f74b8914d2e756b4766d4e78098235da64e'
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0e041d944fac333a7b30b95d46a1c5bfe1c19dbb84a3e90f62ce973fde61abb2'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd3c348f38e230b569a7f014607f47426ad5c95913b58bc295b967ba0c89d85c7'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '6c738c574cd13054c794318176fa117b7a73aa323e919006e9a4c4215693310f'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'eac278c1e3f0c0b9f59ef7484baab7db3f982549eb2ed53a1667c934b14e03a1'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
