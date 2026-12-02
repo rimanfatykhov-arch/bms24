@@ -17,15 +17,20 @@ from unittest.mock import patch
 
 from runner import CARD, Blocked, digest, encoded
 from scheduler import WEB, build_plan
-from test_timeweb_protocol import binding, limits, record, request, response
-from timeweb_cli import group_empty, profile_settings, read_events, stop_group
+from test_timeweb_protocol import (
+    binding, golden_request, input_fields, limits, record, rejected_golden_requests, request, response,
+    response_events, sse,
+)
+from timeweb_cli import group_empty, profile_sha256, read_events, stop_group
 from timeweb_ledger import Ledger
+from timeweb_protocol import canonical_json, projection_sha256
 from timeweb_runner import ADAPTER, Inputs, RESULT, SOURCE_SITE, execute, runner_revision
 
 
 SESSION_ID = "12345678-1234-1234-1234-123456789abc"
 SUCCEEDED_CLI = {"status": "REVIEW_READY", "session_id": SESSION_ID, "result": RESULT}
 RUNNER_SHA = "e" * 40
+FIXTURE_BINARY = b"synthetic pinned binary"
 
 
 def http_call(port, token, body, *, method="POST", path="/v1/responses", headers=None):
@@ -61,6 +66,9 @@ class TimewebRunnerTest(unittest.TestCase):
         fake_revision = patch("timeweb_runner.runner_revision", return_value=RUNNER_SHA)
         fake_revision.start()
         self.addCleanup(fake_revision.stop)
+        fake_binary_pin = patch("timeweb_runner.PINNED_CLI_SHA256", digest(FIXTURE_BINARY))
+        fake_binary_pin.start()
+        self.addCleanup(fake_binary_pin.stop)
 
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.workspace), *args], stderr=subprocess.DEVNULL).decode()
@@ -103,7 +111,7 @@ class TimewebRunnerTest(unittest.TestCase):
         models = [self.model] if registry_models is None else registry_models
         registry, _ = self.write("registry", {"commit": "b" * 40, "models": models})
         cli = self.root / "cli-fixture"
-        cli.write_bytes(b"synthetic pinned binary")
+        cli.write_bytes(FIXTURE_BINARY)
         files = {}
         self.go = {
             "schema_version": 2, "mode": "fake-only", "decision": "GO", "adapter": ADAPTER,
@@ -113,7 +121,7 @@ class TimewebRunnerTest(unittest.TestCase):
             "source_site": SOURCE_SITE, "not_before": (self.clock - timedelta(seconds=1)).isoformat(),
             "expires_at": (self.clock + timedelta(minutes=10)).isoformat(),
             "binding": binding(self.model), "limits": self.max_limits, "binary_sha256": digest(cli.read_bytes()),
-            "profile_sha256": digest(encoded(profile_settings())),
+            "profile_sha256": profile_sha256(), "projection_sha256": projection_sha256(),
         }
         for name, value in (("snapshot", snapshot), ("queue", queue), ("plan", plan), ("session", workspace_proof)):
             files[name], self.go[name + "_sha256"] = self.write(name, value)
@@ -222,6 +230,13 @@ class TimewebRunnerTest(unittest.TestCase):
         self.approve()
         self.inputs.cli.write_bytes(b"modified")
         self.assertEqual(self.run_with(self.never_launch)["reason"], "cli_binary_changed")
+        self.approve(binary_sha256=digest(b"modified"))
+        self.inputs.cli.write_bytes(b"modified")
+        self.assertEqual(self.run_with(self.never_launch)["reason"], "cli_binary_changed")
+        self.approve(projection_sha256="b" * 64)
+        self.assertEqual(self.run_with(self.never_launch)["reason"], "cli_projection_changed")
+        self.approve(profile_sha256="b" * 64)
+        self.assertEqual(self.run_with(self.never_launch)["reason"], "cli_profile_changed")
         self.approve(runner_sha="a" * 40)
         self.assertEqual(self.run_with(self.never_launch)["reason"], "runner_revision_changed")
         self.approve()
@@ -319,6 +334,61 @@ class TimewebRunnerTest(unittest.TestCase):
             for path in self.root.rglob("*.sqlite*"):
                 self.assertNotIn(canary.encode(), path.read_bytes())
         self.assertEqual(self.actual_posts, [])
+
+    def test_T21_broker_never_posts_mutated_ingress(self):
+        for number, (field, body, _) in enumerate(rejected_golden_requests(self.model)):
+            with self.subTest(field=field):
+                self.approve(approval_id=f"fixture-rejected-{number}")
+
+                def rejected(_cli, port, _model, token, _cutoff, _scratch):
+                    self.assertEqual(http_call(port, token, canonical_json(body)), (400, b""))
+                    self.assertEqual(http_call(port, token, request(self.model)), (400, b""))
+                    return {"status": "FAILED"}, True
+
+                receipt = self.run_with(rejected)
+                self.assertEqual(receipt["status"], "FAILED")
+                self.assertNotIn("request_sha256", receipt)
+                self.assertEqual(self.actual_posts, [])
+
+    def test_T21_broker_posts_only_projected_fields_and_journals_presence(self):
+        body = golden_request(self.model)
+        body.update(request_country="fixture-country-canary", access_programs=["fixture-program-canary"])
+        body["input"][0]["id"] = "msg_" + SESSION_ID
+
+        def exact(_cli, port, _model, token, _cutoff, _scratch):
+            self.assertEqual(http_call(port, token, canonical_json(body))[0], 200)
+            return dict(SUCCEEDED_CLI), True
+
+        receipt = self.run_with(exact)
+        self.assertEqual(receipt["status"], "REVIEW_READY")
+        self.assertEqual(receipt["projection_sha256"], projection_sha256())
+        self.assertEqual(receipt["service_fields_present"], ["access_programs", "request_country"])
+        expected = {**input_fields(), "model": self.model["requested_model_id"], "stream": True,
+                    "store": False, "text": body["text"], "max_output_tokens": self.max_limits["max_output"]}
+        self.assertEqual(self.actual_posts, [expected])
+        journal = self.ledger.status(receipt["run_id"])
+        self.assertEqual(journal, receipt)
+        for value in (b"fixture-country-canary", b"fixture-program-canary"):
+            self.assertNotIn(value.decode(), json.dumps(receipt))
+            for path in self.root.rglob("*.sqlite*"):
+                self.assertNotIn(value, path.read_bytes())
+
+    def test_T21_tool_output_is_rejected_without_second_post(self):
+        def tool_output(body):
+            self.actual_posts.append(json.loads(body))
+            status, headers, _ = response(self.model)
+            events = response_events(self.model)
+            events[1]["item"]["type"] = "function_call"
+            return status, headers, sse(events)
+
+        def rejected(_cli, port, _model, token, _cutoff, _scratch):
+            for _ in range(2):
+                self.assertEqual(http_call(port, token, canonical_json(golden_request(self.model))), (400, b""))
+            return {"status": "FAILED"}, True
+
+        outcome = execute(self.inputs, self.ledger, tool_output, executor=rejected)
+        self.assertEqual(outcome["status"], "RECOVERY_REQUIRED")
+        self.assertEqual(len(self.actual_posts), 1)
 
     def test_T22_unproven_stop_keeps_valid_response_held(self):
         def unproven(*args):

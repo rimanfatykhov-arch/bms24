@@ -12,6 +12,7 @@ import sqlite3
 import time
 
 from runner import CARD, encoded
+from timeweb_protocol import SERVICE_FIELDS
 
 
 IDENTITY = {"run_id", "approval_id", "approval_sha256", "workspace", "worker_id", "expires_at"}
@@ -280,10 +281,17 @@ class Ledger:
             self._issued.add(identity["run_id"])
             return {"status": "STARTING", "token": token}
 
-    def dispatch(self, run_id, token, request_bytes: bytes, send):
+    def dispatch(self, run_id, token, request_bytes: bytes, send, *, projection=None):
         _require(_identifier(run_id) and _identifier(token), "permit_denied")
         _require(type(request_bytes) is bytes and 0 < len(request_bytes) <= MAX_REQUEST and callable(send),
                  "invalid_request")
+        if projection is not None:
+            _require(type(projection) is dict and set(projection) == {"projection_sha256", "service_fields_present"}
+                     and _sha256(projection["projection_sha256"]), "invalid_evidence")
+            fields = projection["service_fields_present"]
+            _require(type(fields) is list and all(type(field) is str and field in SERVICE_FIELDS for field in fields)
+                     and fields == sorted(set(fields)), "invalid_evidence")
+            projection = {"projection_sha256": projection["projection_sha256"], "service_fields_present": fields.copy()}
         with self._locked() as (control, anchor):
             checkpoint, runs = self._load(control, anchor)
             run = runs.get(run_id)
@@ -292,6 +300,8 @@ class Ledger:
             expiry = run["deadline"]
             _require(self._clock() < expiry, "deadline_expired")
             run = dict(run, state="SENT", request_sha256=_sha(request_bytes))
+            if projection is not None:
+                run["projection"] = projection
             self._append(control, anchor, checkpoint, run)
             self._issued.discard(run_id)
             _require(self._clock() < expiry, "deadline_expired")
@@ -335,6 +345,7 @@ class Ledger:
                 receipt.update(_success_details(evidence, result_hash, run["cost"]))
             if sent:
                 receipt["request_sha256"] = run["request_sha256"]
+                receipt.update(run.get("projection", {}))
                 if provider_error is not None and not success:
                     receipt["provider_error_code"] = provider_error
             if previous is not None:

@@ -82,6 +82,15 @@ python -B -m unittest discover -s tools/dev_observer -v
 python -B -O -m unittest discover -s tools/dev_observer -v
 ```
 
-For field-level diagnostics, verify the release asset and configure an isolated Linux network namespace with only `lo` up. As an unprivileged user in this namespace, run `python -B tools/dev_observer/timeweb_golden.py --cli <absolute-cli-path> --cli-sha256 <binary-sha256>`. The receiver always rejects the request. The command succeeds when it observes a single refused request and confirms process-group exit. The JSON reports C5 tool and reasoning compatibility separately and omits request values and credentials.
+The fixture pins CLI `0.171.0-alpha.13.2`, binary SHA256 `13f4960291147ba63dca2508920962f97dccf8710e11cb931125048b5436e9b2`. The launcher disables the source tools and uses a local catalog entry for the approved synthetic model. It retains the read-only sandbox and excludes automatic host context from the fixed synthetic prompt.
 
-The recorded CLI build `rust-v0.171.0-alpha.13.2` sent populated `tools`, `tool_choice: auto`, an object in `reasoning`, and `reasoning.encrypted_content` in `include`. These violate C5. This keeps the exact CLI path in HOLD. Production-grade Worker containment and anchor separation require their own infrastructure verification.
+GO v2 binds `binary_sha256`, `profile_sha256`, and `projection_sha256`. The broker requires the golden shape, strips client-only fields and generated `msg_<uuid>` IDs, and checks the message contents against the approved `input_sha256`. The journal records only the projection hash and presence of `request_country` or `access_programs`. A registry reasoning effort may supply an upstream effort independently of the CLI value. The response rejects tool items. A different CLI or projected shape requires a new review.
+
+Run the diagnostic as an unprivileged user in an isolated Linux network namespace with only `lo` up.
+
+```console
+python -B tools/dev_observer/timeweb_golden.py --cli <absolute-cli-path> --cli-sha256 <binary-sha256>
+python -B tools/dev_observer/timeweb_golden.py --cli <absolute-cli-path> --cli-sha256 <binary-sha256> --positive
+```
+
+The first command refuses the request after fingerprinting. The second runs the pinned CLI, broker, ledger and local HTTP fixture in the same namespace. It checks one POST, exact canonical bytes, the synthetic result and confirmed process-group exit. Worker containment, the rollback anchor and the target CPU require separate verification.

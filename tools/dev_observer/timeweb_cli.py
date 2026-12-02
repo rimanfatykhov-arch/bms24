@@ -1,5 +1,6 @@
 """Loopback-only CLI transport for the synthetic Timeweb broker evaluation."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,18 +11,33 @@ import subprocess
 from threading import Thread
 import time
 
-from runner import CARD, LIMIT, RESULT_SCHEMA, SESSION, encoded, process_output
+from runner import LIMIT, RESULT_SCHEMA, SESSION, encoded, process_output
+from timeweb_protocol import SYNTHETIC_INSTRUCTIONS, SYNTHETIC_PROMPT, canonical_json, projection_sha256
 
 
 PORT_PLACEHOLDER = "http://127.0.0.1:{port}/v1"
 MAX_IDLE_SECONDS = 90
 STOP_SECONDS = 5
+DISABLED_FEATURES = (
+    "shell_tool", "hooks", "enable_mcp_apps", "skill_search", "multi_agent", "multi_agent_v2",
+    "view_image", "goals", "default_mode_request_user_input",
+)
+MODEL_CATALOG_ENTRY = {
+    "slug": "{approved_model}", "display_name": "BDO fixture", "visibility": "hide",
+    "supported_in_api": True, "priority": 0, "shell_type": "disabled",
+    "default_reasoning_level": "none",
+    "supported_reasoning_levels": [{"effort": "none", "description": "Synthetic fixture"}],
+    "base_instructions": SYNTHETIC_INSTRUCTIONS, "support_verbosity": False,
+    "supports_reasoning_summary_parameter": False, "truncation_policy": {"mode": "tokens", "limit": 4096},
+    "context_window": 4096, "input_modalities": ["text"], "experimental_supported_tools": [],
+}
 
 
 def profile_settings():
     return {
         "model_provider": "bdo_fixture",
         "model": "{approved_model}",
+        "model_catalog_json": "{fixture_catalog_file}",
         "model_providers.bdo_fixture.name": "BDO fixture",
         "model_providers.bdo_fixture.base_url": PORT_PLACEHOLDER,
         "model_providers.bdo_fixture.env_key": "BDO_FIXTURE_TOKEN",
@@ -33,20 +49,37 @@ def profile_settings():
         "model_providers.bdo_fixture.stream_idle_timeout_ms": 90_000,
         "approval_policy": "never",
         "web_search": "disabled",
+        "tools.experimental_request_user_input.enabled": False,
+        "include_environment_context": False,
+        "include_permissions_instructions": False,
+        "include_apps_instructions": False,
+        "include_collaboration_mode_instructions": False,
+        "skills.include_instructions": False,
+        "instructions": SYNTHETIC_INSTRUCTIONS,
+        "model_reasoning_effort": "none",
+        "model_reasoning_summary": "none",
     }
+
+
+def profile_sha256():
+    return hashlib.sha256(canonical_json({
+        "settings": profile_settings(), "disabled_features": DISABLED_FEATURES,
+        "fixture_catalog_entry": MODEL_CATALOG_ENTRY, "projection_sha256": projection_sha256(),
+    })).hexdigest()
 
 
 def cli_arguments(cli, port, model, schema):
     settings = profile_settings()
     settings["model"] = model
+    settings["model_catalog_json"] = str(schema.with_name("models.fixture.json"))
     settings["model_providers.bdo_fixture.base_url"] = PORT_PLACEHOLDER.format(port=port)
     argv = [str(cli), "exec", "--ignore-user-config", "--strict-config", "--ephemeral",
             "--skip-git-repo-check", "--json", "--sandbox", "read-only", "--output-schema", str(schema)]
-    for feature in ("shell_tool", "hooks", "enable_mcp_apps", "skill_search", "multi_agent", "multi_agent_v2"):
+    for feature in DISABLED_FEATURES:
         argv.extend(("--disable", feature))
     for name, value in settings.items():
         argv.extend(("-c", name + "=" + json.dumps(value)))
-    argv.append("Return JSON with the task and the sum of values in this synthetic card: " + json.dumps(CARD))
+    argv.append(SYNTHETIC_PROMPT)
     return argv
 
 
@@ -152,6 +185,9 @@ def start_cli(cli, port, model, token, cutoff, scratch, *, stdout=subprocess.PIP
         return {"status": "BLOCKED", "reason": "loopback_namespace_required"}, True
     path = scratch / "response.schema.json"
     path.write_bytes(encoded(RESULT_SCHEMA))
+    # Resolve approved synthetic model IDs locally instead of accepting a generic catalog fallback.
+    catalog = {"models": [{**MODEL_CATALOG_ENTRY, "slug": model}]}
+    path.with_name("models.fixture.json").write_bytes(encoded(catalog))
     home = scratch / "home"
     home.mkdir(mode=0o700)
     env = {"HOME": str(home), "CODEX_HOME": str(home), "PATH": os.defpath,

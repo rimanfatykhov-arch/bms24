@@ -22,9 +22,11 @@ import time
 from policy import fresh, sha, timestamp
 from runner import CARD, LIMIT, SESSION, Blocked, clean_checkout, digest, encoded, now, require, session_clear
 from scheduler import WEB, build_plan
-from timeweb_cli import launch_cli, profile_settings
+from timeweb_cli import launch_cli, profile_sha256
 from timeweb_ledger import LedgerError
-from timeweb_protocol import ProtocolError, parse_response, project_request, reserve_cost, select_profile
+from timeweb_protocol import (
+    PINNED_CLI_SHA256, ProtocolError, parse_response, project_request, projection_sha256, reserve_cost, select_profile,
+)
 
 
 ADAPTER = "codex-cli-broker-synthetic"
@@ -35,7 +37,7 @@ MAX_SECONDS = 600
 GO_FIELDS = {
     "schema_version", "mode", "decision", "adapter", "card", "result", "repository", "actor", "reviewer",
     "number", "approval_id", "not_before", "expires_at", "base_sha", "runner_sha", "binary_sha256",
-    "profile_sha256", "plan_sha256", "snapshot_sha256", "queue_sha256", "session_sha256", "workspace",
+    "profile_sha256", "projection_sha256", "plan_sha256", "snapshot_sha256", "queue_sha256", "session_sha256", "workspace",
     "worker_id", "source_site", "binding", "limits",
 }
 
@@ -135,8 +137,9 @@ def authorize(args):
     clean_checkout(workspace, go["base_sha"])
     session_clear(args.session, workspace, now(), go["session_sha256"])
     require(go["runner_sha"] == runner_revision(), "runner_revision_changed")
-    require(go["binary_sha256"] == binary_digest(args.cli), "cli_binary_changed")
-    require(go["profile_sha256"] == digest(encoded(profile_settings())), "cli_profile_changed")
+    require(go["binary_sha256"] == PINNED_CLI_SHA256 == binary_digest(args.cli), "cli_binary_changed")
+    require(go["projection_sha256"] == projection_sha256(), "cli_projection_changed")
+    require(go["profile_sha256"] == profile_sha256(), "cli_profile_changed")
 
     registry, _ = load(args.registry)
     profile = select_profile(registry, go["binding"])
@@ -183,13 +186,17 @@ class FixtureBroker:
                 hmac.compare_digest(supplied[0].encode(), ("Bearer " + self.token).encode()),
                 "broker_credential_rejected")
         require(time.monotonic() < self.cutoff, "broker_deadline")
-        body = project_request(self.profile, self.limits, raw)
+        presence = set()
+        body = project_request(self.profile, self.limits, raw, presence=presence)
 
         def send():
             require(time.monotonic() < self.cutoff, "broker_deadline")
             return self.upstream(body)
 
-        status, response_headers, response_body = self.ledger.dispatch(self.run_id, self.token, body, send)
+        status, response_headers, response_body = self.ledger.dispatch(
+            self.run_id, self.token, body, send,
+            projection={"projection_sha256": projection_sha256(), "service_fields_present": sorted(presence)},
+        )
         require(time.monotonic() < self.cutoff, "broker_deadline")
         receipt = parse_response(self.profile, self.limits, status, response_headers, response_body)
         with self.lock:

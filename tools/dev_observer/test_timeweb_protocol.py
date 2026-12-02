@@ -7,14 +7,14 @@ import unittest
 
 from runner import LIMIT, RESULT_SCHEMA
 from timeweb_protocol import (
-    FAKE_ENDPOINT, RESULT, SYNTHETIC_PROMPT, ProtocolError, canonical_json, disabled_capabilities_only,
+    FAKE_ENDPOINT, RESULT, SYNTHETIC_INSTRUCTIONS, SYNTHETIC_PROMPT, ProtocolError, canonical_json, disabled_capabilities_only,
     parse_response, project_request, reserve_cost, select_profile,
 )
 
 
 def input_fields():
     return {
-        "instructions": "Return one JSON object for this synthetic calculation.",
+        "instructions": SYNTHETIC_INSTRUCTIONS,
         "input": [{"type": "message", "role": "user",
                    "content": [{"type": "input_text", "text": SYNTHETIC_PROMPT}]}],
     }
@@ -76,6 +76,37 @@ def request(model=None):
         "text": {"format": {"type": "json_schema", "name": "codex_output_schema",
                             "strict": True, "schema": RESULT_SCHEMA}},
     })
+
+
+def golden_request(model=None):
+    return {
+        **json.loads(request(model)), "tool_choice": "auto", "parallel_tool_calls": True,
+        "include": ["reasoning.encrypted_content"], "reasoning": {"effort": "none"},
+        "prompt_cache_key": "12345678-1234-1234-1234-123456789abc",
+        "client_metadata": {"thread_id": "12345678-1234-1234-1234-123456789abc"},
+    }
+
+
+def rejected_golden_requests(model=None):
+    cases = (
+        ("tools", [{"type": "function", "name": "fixture_sentinel"}], "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("tools", {}, "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("tool_choice", "required", "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("parallel_tool_calls", 1, "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("reasoning", {"effort": "none", "summary": "auto"}, "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("include", ["reasoning.encrypted_content", "unknown"], "CLI_CAPABILITY_NOT_ALLOWED"),
+        ("prompt_cache_key", "fixture_canary", "CLIENT_METADATA_INVALID"),
+        ("client_metadata", {"unknown": "fixture_canary"}, "CLIENT_METADATA_INVALID"),
+        ("client_metadata", {"thread_id": {}}, "CLIENT_METADATA_INVALID"),
+        *((key, "fixture_canary", "REQUEST_FIELDS_INVALID") for key in (
+            "previous_response_id", "metadata", "user", "service_tier", "truncation", "background", "stream_options"
+        )),
+    )
+    for key, value, code in cases:
+        yield key, {**golden_request(model), key: value}, code
+    broken = golden_request(model)
+    broken["input"][0]["id"] = "fixture_canary"
+    yield "message_id", broken, "INPUT_MESSAGE_ID_INVALID"
 
 
 def response_events(model=None, output=None):
@@ -215,12 +246,12 @@ class TimewebProtocolTest(unittest.TestCase):
             "max_output_tokens": limits()["max_output"], "text": json.loads(request())["text"],
         }))
 
-    def test_t21_projection_rejects_parallel_and_exact_alpha_capabilities(self):
+    def test_t21_projection_rejects_capabilities_outside_the_pinned_golden(self):
         self.assertTrue(disabled_capabilities_only({}))
         self.assertTrue(disabled_capabilities_only(json.loads(request())))
         cases = (
-            ("tool_choice", "auto"), ("include", ["reasoning.encrypted_content"]), ("reasoning", {}),
-            ("tools", [{"type": "function", "name": "fixture_sentinel"}]), ("parallel_tool_calls", True),
+            ("tool_choice", "required"), ("include", ["unknown"]), ("reasoning", {}),
+            ("tools", [{"type": "function", "name": "fixture_sentinel"}]), ("parallel_tool_calls", "true"),
             ("parallel_tool_calls", 0), ("tools", {}), ("include", ""), ("tool_choice", "unknown"),
         )
         for key, value in cases:
@@ -232,20 +263,54 @@ class TimewebProtocolTest(unittest.TestCase):
                        "include": ["reasoning.encrypted_content"], "reasoning": {}}
         self.rejected("CLI_CAPABILITY_NOT_ALLOWED", project_request, record(), limits(), canonical_json(alpha_shape))
 
-    def test_t21_projection_rejects_unknown_fields_before_golden_allowlist(self):
-        forbidden = {
-            "request_country": "fixture-country",
-            "access_programs": {"fixture_category": "fixture_value"},
-            "previous_response_id": "resp_fixture_01",
-            "prompt_cache_key": "fixture_cache",
-            "client_metadata": {"fixture_meta": "fixture_value"},
-            "background": True,
-            "stream_options": {"fixture_option": True},
-        }
-        for key, value in forbidden.items():
+    def test_t21_projection_rejects_incorrect_golden_and_unapproved_fields(self):
+        for key, body, code in rejected_golden_requests():
             with self.subTest(key=key):
-                broken = {**json.loads(request()), key: value}
-                self.rejected("REQUEST_FIELDS_INVALID", project_request, record(), limits(), canonical_json(broken))
+                self.rejected(code, project_request, record(), limits(), canonical_json(body))
+
+    def test_t21_projection_strips_golden_fields_and_ids_and_pins_input_and_reasoning(self):
+        body = golden_request()
+        body["input"][0]["id"] = "msg_" + body["prompt_cache_key"]
+        body["request_country"] = "fixture-country"
+        body["access_programs"] = {"fixture_category": "fixture_value"}
+        presence = set()
+        expected = project_request(record(), limits(), request())
+        actual = project_request(record(), limits(), canonical_json(body), presence=presence)
+        self.assertEqual(actual, expected)
+        self.assertEqual(presence, {"request_country", "access_programs"})
+        reasoning = project_request({**record(), "reasoning_effort": "low"}, limits(), canonical_json(body))
+        self.assertEqual(reasoning, canonical_json({**json.loads(expected), "reasoning": {"effort": "low"}}))
+        self.rejected("MODEL_RECORD_INVALID", reserve_cost, {**record(), "reasoning_effort": "unknown"}, limits())
+        body["instructions"] += " changed"
+        self.rejected("INPUT_BINDING_MISMATCH", project_request, record(), limits(), canonical_json(body))
+
+    def test_t21_reasoning_summary_requires_registry_permission_and_exact_item_sequence(self):
+        events = response_events()
+        summary = {"type": "summary_text", "text": "synthetic reasoning"}
+        item = {"type": "reasoning", "id": "rs_fixture", "summary": [summary]}
+        added = {"type": "response.output_item.added", "output_index": 0, "item": {**item, "summary": []}}
+        done = {"type": "response.output_item.done", "output_index": 0, "item": item}
+        part = {"item_id": item["id"], "output_index": 0, "summary_index": 0}
+        sequence = [
+            added,
+            {**part, "type": "response.reasoning_summary_part.added", "part": {**summary, "text": ""}},
+            {**part, "type": "response.reasoning_summary_text.delta", "delta": summary["text"]},
+            {**part, "type": "response.reasoning_summary_text.done", "text": summary["text"]},
+            {**part, "type": "response.reasoning_summary_part.done", "part": summary},
+            done,
+        ]
+        for event in events[1:-1]:
+            event["output_index"] = 1
+        events[-1]["response"]["output"].insert(0, item)
+        events[1:1] = sequence
+        status, headers, _ = response()
+        model = {**record(), "reasoning_effort": "low"}
+        receipt = parse_response(model, limits(), status, headers, sse(events))
+        self.assertEqual(receipt["result"], RESULT)
+        self.assertNotIn(summary["text"], str(receipt))
+        self.invalid_events("REASONING_NOT_ALLOWED", events)
+        events[1]["item"]["encrypted_content"] = "fixture_canary"
+        self.rejected("REASONING_EVENT_INVALID", parse_response, model, limits(), status, headers, sse(events))
 
     def test_t04_t09_t12_projection_rejects_mismatched_input_model_schema_and_limit(self):
         cases = (

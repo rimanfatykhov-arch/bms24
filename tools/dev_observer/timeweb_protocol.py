@@ -7,13 +7,16 @@ import json
 from math import isfinite
 import re
 
-from runner import CARD, LIMIT, RESULT_SCHEMA
+from runner import CARD, LIMIT, RESULT_SCHEMA, SESSION
 
 
 FAKE_ENDPOINT = "https://timeweb.fixture.invalid/v1/responses"
 SYNTHETIC_PROMPT = (
     "Return JSON with the task and the sum of values in this synthetic card: " + json.dumps(CARD)
 )
+SYNTHETIC_INSTRUCTIONS = "Return one JSON object for this synthetic calculation."
+PINNED_CLI_VERSION = "0.171.0-alpha.13.2"
+PINNED_CLI_SHA256 = "13f4960291147ba63dca2508920962f97dccf8710e11cb931125048b5436e9b2"
 RESULT = {"task": CARD["task"], "total": sum(CARD["values"])}
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}")
@@ -33,6 +36,23 @@ LIMIT_FIELDS = {"max_calls", "max_input", "max_output", "max_total", "max_kopeck
 DISABLED_FIELDS = {
     "tools": [], "tool_choice": "none", "parallel_tool_calls": False, "include": [], "reasoning": None
 }
+REQUEST_FIELDS = {"model", "stream", "store", "text", "input"}
+INPUT_FIELDS = ("input", "instructions")
+REQUEST_OPTIONAL_FIELDS = {"instructions", "max_output_tokens"}
+GOLDEN_FIELDS = set(DISABLED_FIELDS) | {"prompt_cache_key", "client_metadata"}
+CLIENT_METADATA_FIELDS = {
+    "root_turn_id", "session_id", "thread_id", "turn_id", "x-codex-installation-id",
+    "x-codex-turn-metadata", "x-codex-window-id",
+}
+CLIENT_MESSAGE_ID = re.compile("msg_" + SESSION.pattern)
+CLIENT_METADATA_MAX_CHARS = 4096
+SERVICE_FIELDS = {"request_country", "access_programs"}
+GOLDEN_OPTIONS = {
+    "tool_choice": "auto", "parallel_tool_calls": True, "include": ["reasoning.encrypted_content"],
+}
+TOOLS_SHA256 = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+REASONING_SHA256 = "46f7c4181ee20025527d6d8982728a568fdd15ca8425e2965a2b2d7eff5275e2"
+REASONING_EFFORTS = {"minimal", "low", "medium", "high", "xhigh"}
 USAGE_FIELDS = {"input_tokens", "output_tokens", "total_tokens"}
 
 
@@ -58,6 +78,21 @@ def _digest(value):
     return hashlib.sha256(canonical_json(value)).hexdigest()
 
 
+def projection_sha256():
+    return _digest({
+        "cli_version": PINNED_CLI_VERSION, "cli_sha256": PINNED_CLI_SHA256,
+        "required_fields": sorted(REQUEST_FIELDS), "approved_optional_fields": sorted(REQUEST_OPTIONAL_FIELDS),
+        "discarded_golden_fields": sorted(GOLDEN_FIELDS), "presence_only_fields": sorted(SERVICE_FIELDS),
+        "client_metadata_fields": sorted(CLIENT_METADATA_FIELDS),
+        "client_metadata_value_max_chars": CLIENT_METADATA_MAX_CHARS,
+        "cache_key_pattern": SESSION.pattern, "discarded_message_id_pattern": CLIENT_MESSAGE_ID.pattern,
+        "disabled_options": DISABLED_FIELDS, "golden_options": GOLDEN_OPTIONS,
+        "tools_sha256": TOOLS_SHA256, "reasoning_sha256": REASONING_SHA256,
+        "reasoning_efforts": sorted(REASONING_EFFORTS), "reasoning_summary": "none",
+        "upstream_fields": sorted(REQUEST_FIELDS | REQUEST_OPTIONAL_FIELDS),
+    })
+
+
 def _matches(pattern, value):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
@@ -79,7 +114,7 @@ def _fields(value, required, optional=()):
 
 
 def _validate_record(record):
-    _require(_fields(record, RECORD_FIELDS), "MODEL_RECORD_INVALID")
+    _require(_fields(record, RECORD_FIELDS, {"reasoning_effort"}), "MODEL_RECORD_INVALID")
     _require(
         record["provider"] == "timeweb-gateway"
         and (record["route"], record["protocol"]) in (
@@ -93,7 +128,9 @@ def _validate_record(record):
         all(_known_id(MODEL_ID, record[key]) for key in ("requested_model_id", "actual_model_id"))
         and all(_matches(SHA64, record[key]) for key in ("input_sha256", "model_approval_sha256"))
         and all(_text(record[key]) for key in ("upstream", "jurisdiction", "terms_ref"))
-        and all(_positive(record[key]) for key in ("max_output_tokens", "input_token_bound")),
+        and all(_positive(record[key]) for key in ("max_output_tokens", "input_token_bound"))
+        and ("reasoning_effort" not in record or isinstance(record["reasoning_effort"], str)
+             and record["reasoning_effort"] in REASONING_EFFORTS),
         "MODEL_RECORD_INVALID",
     )
     tariff = record["tariff"]
@@ -203,17 +240,19 @@ def _json_object(raw, code):
     return value
 
 
-def _validate_input(content):
+def _approved_input(body):
+    content = {key: body[key] for key in INPUT_FIELDS if key in body}
     if "instructions" in content:
         _require(_text(content["instructions"]), "INPUT_INVALID")
     supplied = content.get("input")
     if isinstance(supplied, str):
         _require(supplied == SYNTHETIC_PROMPT, "INPUT_NOT_SYNTHETIC")
-        return
+        return content
     _require(isinstance(supplied, list) and bool(supplied), "INPUT_INVALID")
+    messages = []
     for message in supplied:
         _require(
-            _fields(message, {"type", "role", "content"})
+            _fields(message, {"type", "role", "content"}, {"id"})
             and message["type"] == "message"
             and message["role"] in ("developer", "system", "user")
             and isinstance(message["content"], list)
@@ -222,11 +261,16 @@ def _validate_input(content):
                     for part in message["content"]),
             "INPUT_INVALID",
         )
+        if "id" in message:
+            _require(_matches(CLIENT_MESSAGE_ID, message["id"]), "INPUT_MESSAGE_ID_INVALID")
+        messages.append({key: message[key] for key in ("type", "role", "content")})
     _require(
-        [message["content"] for message in supplied if message["role"] == "user"]
+        [message["content"] for message in messages if message["role"] == "user"]
         == [[{"type": "input_text", "text": SYNTHETIC_PROMPT}]],
         "INPUT_NOT_SYNTHETIC",
     )
+    content["input"] = messages
+    return content
 
 
 def _validate_schema(text):
@@ -247,22 +291,40 @@ def disabled_capabilities_only(body):
                for field, disabled in DISABLED_FIELDS.items())
 
 
-def project_request(profile, limits, raw):
+def _validate_golden_fields(body):
+    if "tools" in body:
+        _require(type(body["tools"]) is list and _digest(body["tools"]) == TOOLS_SHA256,
+                 "CLI_CAPABILITY_NOT_ALLOWED")
+    if "reasoning" in body and body["reasoning"] is not None:
+        _require(type(body["reasoning"]) is dict and _digest(body["reasoning"]) == REASONING_SHA256,
+                 "CLI_CAPABILITY_NOT_ALLOWED")
+    for field, golden in GOLDEN_OPTIONS.items():
+        if field in body:
+            value = body[field]
+            _require(type(value) is type(golden) and (value == golden or value == DISABLED_FIELDS[field]),
+                     "CLI_CAPABILITY_NOT_ALLOWED")
+    if "prompt_cache_key" in body:
+        _require(_matches(SESSION, body["prompt_cache_key"]), "CLIENT_METADATA_INVALID")
+    if "client_metadata" in body:
+        metadata = body["client_metadata"]
+        _require(_fields(metadata, set(), CLIENT_METADATA_FIELDS)
+                 and all(isinstance(value, str) and 0 < len(value) <= CLIENT_METADATA_MAX_CHARS
+                         for value in metadata.values()),
+                 "CLIENT_METADATA_INVALID")
+
+
+def project_request(profile, limits, raw, *, presence=None):
     """Validate CLI ingress and produce the exact fake upstream request body."""
     reserve_cost(profile, limits)
     _require(type(raw) is bytes and 0 < len(raw) <= LIMIT, "REQUEST_SIZE_INVALID")
     body = _json_object(raw, "REQUEST_JSON_INVALID")
     _require(
-        _fields(
-            body,
-            {"model", "stream", "store", "text", "input"},
-            DISABLED_FIELDS.keys() | {"instructions", "max_output_tokens"},
-        ),
+        _fields(body, REQUEST_FIELDS, REQUEST_OPTIONAL_FIELDS | GOLDEN_FIELDS | SERVICE_FIELDS),
         "REQUEST_FIELDS_INVALID",
     )
     _require(body["model"] == profile["requested_model_id"], "REQUEST_MODEL_MISMATCH")
     _require(body["stream"] is True and body["store"] is False, "STREAM_POLICY_VIOLATION")
-    _require(disabled_capabilities_only(body), "CLI_CAPABILITY_NOT_ALLOWED")
+    _validate_golden_fields(body)
     max_output = limits["max_output"]
     if "max_output_tokens" in body:
         _require(
@@ -270,17 +332,21 @@ def project_request(profile, limits, raw):
             "OUTPUT_CAP_MISMATCH",
         )
     _validate_schema(body["text"])
-    approved_input = {key: body[key] for key in ("input", "instructions") if key in body}
-    _validate_input(approved_input)
+    approved_input = _approved_input(body)
     _require(_digest(approved_input) == profile["input_sha256"], "INPUT_BINDING_MISMATCH")
-    return canonical_json({
+    projected = {
         **approved_input,
         "model": profile["requested_model_id"],
         "stream": True,
         "store": False,
         "max_output_tokens": max_output,
         "text": body["text"],
-    })
+    }
+    if "reasoning_effort" in profile:
+        projected["reasoning"] = {"effort": profile["reasoning_effort"]}
+    if presence is not None:
+        presence.update(SERVICE_FIELDS.intersection(body))
+    return canonical_json(projected)
 
 
 def _response_headers(headers):
@@ -404,6 +470,57 @@ def _response_identity(response, wanted_model, status, response_id=None):
     return response["id"]
 
 
+def _reasoning_item(event, kind, expected_id=None):
+    _require(_fields(event, {"type", "item", "output_index"})
+             and event["type"] == kind and type(event["output_index"]) is int and event["output_index"] == 0,
+             "REASONING_EVENT_INVALID")
+    item = event["item"]
+    _require(_fields(item, {"type", "id", "summary"})
+             and item["type"] == "reasoning" and _matches(IDENTIFIER, item["id"])
+             and (expected_id is None or item["id"] == expected_id), "REASONING_EVENT_INVALID")
+    return item
+
+
+def _summary_event(event, item_id, index, payload):
+    _require(_fields(event, {"type", "item_id", "output_index", "summary_index", payload})
+             and event["item_id"] == item_id
+             and type(event["output_index"]) is int and event["output_index"] == 0
+             and type(event["summary_index"]) is int and event["summary_index"] == index,
+             "REASONING_EVENT_INVALID")
+    return event[payload]
+
+
+def _read_reasoning(first, frames):
+    start = _reasoning_item(first, "response.output_item.added")
+    _require(start["summary"] == [], "REASONING_EVENT_INVALID")
+    item_id = start["id"]
+    event = next(frames, None)
+    summary = []
+    while isinstance(event, dict) and event["type"] == "response.reasoning_summary_part.added":
+        index = len(summary)
+        _require(_summary_event(event, item_id, index, "part") == {"type": "summary_text", "text": ""},
+                 "REASONING_EVENT_INVALID")
+        chunks = []
+        event = next(frames, None)
+        while isinstance(event, dict) and event["type"] == "response.reasoning_summary_text.delta":
+            chunk = _summary_event(event, item_id, index, "delta")
+            _require(isinstance(chunk, str) and bool(chunk), "REASONING_EVENT_INVALID")
+            chunks.append(chunk)
+            event = next(frames, None)
+        text = "".join(chunks)
+        if isinstance(event, dict) and event["type"] == "response.reasoning_summary_text.done":
+            _require(_summary_event(event, item_id, index, "text") == text, "REASONING_EVENT_INVALID")
+            event = next(frames, None)
+        part = {"type": "summary_text", "text": text}
+        _require(isinstance(event, dict) and event["type"] == "response.reasoning_summary_part.done"
+                 and _summary_event(event, item_id, index, "part") == part, "REASONING_EVENT_INVALID")
+        summary.append(part)
+        event = next(frames, None)
+    item = _reasoning_item(event, "response.output_item.done", item_id)
+    _require(item["summary"] == summary, "REASONING_EVENT_INVALID")
+    return item, next(frames, None)
+
+
 def _sse_response(profile, limits, body):
     frames = iter(_frames(body))
     first = next(frames, None)
@@ -412,11 +529,18 @@ def _sse_response(profile, limits, body):
     response_id = _response_identity(first["response"], wanted_model, "in_progress")
     _require(first["response"]["output"] == [], "CREATED_OUTPUT_NOT_EMPTY")
     event = next(frames, None)
+    output = []
+    if (isinstance(event, dict) and event["type"] == "response.output_item.added"
+            and isinstance(event.get("item"), dict) and event["item"].get("type") == "reasoning"):
+        _require("reasoning_effort" in profile, "REASONING_NOT_ALLOWED")
+        reasoning, event = _read_reasoning(event, frames)
+        output.append(reasoning)
+    message_index = len(output)
     item_id = None
     if isinstance(event, dict) and event["type"] == "response.output_item.added":
         _require(
             _fields(event, {"type", "item", "output_index"})
-            and type(event["output_index"]) is int and event["output_index"] == 0
+            and type(event["output_index"]) is int and event["output_index"] == message_index
             and _message(event["item"], "in_progress") == [],
             "OUTPUT_ITEM_INVALID",
         )
@@ -429,7 +553,7 @@ def _sse_response(profile, limits, body):
             _fields(event, {"type", "item_id", "output_index", "content_index", "delta"})
             and _matches(IDENTIFIER, event["item_id"])
             and (item_id is None or event["item_id"] == item_id)
-            and type(event["output_index"]) is int and event["output_index"] == 0
+            and type(event["output_index"]) is int and event["output_index"] == message_index
             and type(event["content_index"]) is int and event["content_index"] == 0
             and isinstance(event["delta"], str) and bool(event["delta"]),
             "DELTA_INVALID",
@@ -441,12 +565,13 @@ def _sse_response(profile, limits, body):
     _require(
         bool(deltas) and _fields(event, {"type", "item", "output_index"})
         and event["type"] == "response.output_item.done"
-        and type(event["output_index"]) is int and event["output_index"] == 0,
+        and type(event["output_index"]) is int and event["output_index"] == message_index,
         "OUTPUT_ITEM_DONE_REQUIRED",
     )
     item = event["item"]
     message = _terminal_message(item)
     _require(item["id"] == item_id and message == "".join(deltas), "OUTPUT_TEXT_MISMATCH")
+    output.append(item)
 
     terminal = next(frames, None)
     _require(
@@ -455,7 +580,7 @@ def _sse_response(profile, limits, body):
     )
     response = terminal["response"]
     _response_identity(response, wanted_model, "completed", response_id)
-    _require(response["output"] == [item], "OUTPUT_TEXT_MISMATCH")
+    _require(response["output"] == output, "OUTPUT_TEXT_MISMATCH")
     _require(next(frames, None) is None, "STREAM_AFTER_TERMINAL")
     result = _json_object(message, "RESULT_INVALID")
     _require(result == RESULT and type(result["total"]) is int, "RESULT_MISMATCH")
