@@ -242,6 +242,11 @@ def _validate_schema(text):
     )
 
 
+def disabled_capabilities_only(body):
+    return all(field not in body or (type(body[field]) is type(disabled) and body[field] == disabled)
+               for field, disabled in DISABLED_FIELDS.items())
+
+
 def project_request(profile, limits, raw):
     """Validate CLI ingress and produce the exact fake upstream request body."""
     reserve_cost(profile, limits)
@@ -257,12 +262,7 @@ def project_request(profile, limits, raw):
     )
     _require(body["model"] == profile["requested_model_id"], "REQUEST_MODEL_MISMATCH")
     _require(body["stream"] is True and body["store"] is False, "STREAM_POLICY_VIOLATION")
-    for field, disabled in DISABLED_FIELDS.items():
-        if field in body:
-            _require(
-                type(body[field]) is type(disabled) and body[field] == disabled,
-                "CLI_CAPABILITY_NOT_ALLOWED",
-            )
+    _require(disabled_capabilities_only(body), "CLI_CAPABILITY_NOT_ALLOWED")
     max_output = limits["max_output"]
     if "max_output_tokens" in body:
         _require(

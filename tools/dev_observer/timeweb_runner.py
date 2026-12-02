@@ -73,14 +73,21 @@ def load(path):
     return value, digest(raw)
 
 
-def runner_revision():
-    root = Path(__file__).resolve().parents[2]
+def runner_revision(root=None):
+    if root is None:
+        root = Path(__file__).resolve().parents[2]
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_OPTIONAL_LOCKS="0")
-    return subprocess.check_output(
-        ["git", "-c", "core.fsmonitor=false", "-C", str(root), "rev-parse", "HEAD"],
-        timeout=15, stderr=subprocess.DEVNULL, env=env,
-    ).decode().strip()
+
+    def inspect(*args):
+        return subprocess.check_output(["git", "-c", "core.fsmonitor=false", "-C", str(root), *args],
+                                       timeout=15, stderr=subprocess.DEVNULL, env=env)
+
+    revision = inspect("rev-parse", "HEAD")
+    require(not inspect("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"),
+            "runner_checkout_dirty")
+    require(inspect("rev-parse", "HEAD") == revision, "runner_revision_changed")
+    return revision.decode().strip()
 
 
 def binary_digest(cli):

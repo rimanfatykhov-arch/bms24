@@ -7,7 +7,7 @@ import unittest
 
 from runner import LIMIT, RESULT_SCHEMA
 from timeweb_protocol import (
-    FAKE_ENDPOINT, RESULT, SYNTHETIC_PROMPT, ProtocolError, canonical_json,
+    FAKE_ENDPOINT, RESULT, SYNTHETIC_PROMPT, ProtocolError, canonical_json, disabled_capabilities_only,
     parse_response, project_request, reserve_cost, select_profile,
 )
 
@@ -216,14 +216,17 @@ class TimewebProtocolTest(unittest.TestCase):
         }))
 
     def test_t21_projection_rejects_parallel_and_exact_alpha_capabilities(self):
+        self.assertTrue(disabled_capabilities_only({}))
+        self.assertTrue(disabled_capabilities_only(json.loads(request())))
         cases = (
             ("tool_choice", "auto"), ("include", ["reasoning.encrypted_content"]), ("reasoning", {}),
             ("tools", [{"type": "function", "name": "fixture_sentinel"}]), ("parallel_tool_calls", True),
-            ("parallel_tool_calls", 0),
+            ("parallel_tool_calls", 0), ("tools", {}), ("include", ""), ("tool_choice", "unknown"),
         )
         for key, value in cases:
             with self.subTest(key=key):
                 broken = {**json.loads(request()), key: value}
+                self.assertFalse(disabled_capabilities_only(broken))
                 self.rejected("CLI_CAPABILITY_NOT_ALLOWED", project_request, record(), limits(), canonical_json(broken))
         alpha_shape = {**json.loads(request()), "tool_choice": "auto",
                        "include": ["reasoning.encrypted_content"], "reasoning": {}}

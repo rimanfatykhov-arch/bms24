@@ -20,7 +20,7 @@ import time
 from runner import LIMIT, encoded
 from test_timeweb_protocol import limits, record
 from timeweb_cli import start_cli, stop_group
-from timeweb_protocol import ProtocolError, project_request
+from timeweb_protocol import ProtocolError, disabled_capabilities_only, project_request
 
 
 GOLDEN_MODEL = "bdo-fixture-alpha"
@@ -53,6 +53,7 @@ def capture(rows):
                     tools, includes = body.get("tools"), body.get("include")
                     row = {"route": "responses", "fields": sorted(body),
                            "model_matches": body.get("model") == GOLDEN_MODEL, "projection": projection,
+                           "disabled_capabilities_only": disabled_capabilities_only(body),
                            "tools_count": len(tools) if isinstance(tools, list) else None,
                            "tool_choice": body.get("tool_choice") if body.get("tool_choice") in ("auto", "none") else None,
                            "reasoning_type": type(body.get("reasoning")).__name__,
@@ -104,11 +105,7 @@ def main(argv=None):
         finally:
             stopped = stop_group(process)
     observed = len(rows) == 1 and rows[0].get("model_matches", False)
-    compatible = None
-    if observed:
-        row = rows[0]
-        compatible = (row["tools_count"] in (None, 0) and row["tool_choice"] in (None, "none")
-                      and row["reasoning_type"] == "NoneType" and row["include_count"] in (None, 0))
+    compatible = rows[0]["disabled_capabilities_only"] if observed else None
     result = {"cli_sha256": actual, "ingress": rows,
               "ingress_sha256": hashlib.sha256(encoded(rows)).hexdigest(),
               "cli_exit": exit_code, "c5_tool_and_reasoning_compatible": compatible,

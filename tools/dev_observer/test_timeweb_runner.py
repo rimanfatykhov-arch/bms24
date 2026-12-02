@@ -15,12 +15,12 @@ import time
 import unittest
 from unittest.mock import patch
 
-from runner import CARD, digest, encoded
+from runner import CARD, Blocked, digest, encoded
 from scheduler import WEB, build_plan
 from test_timeweb_protocol import binding, limits, record, request, response
 from timeweb_cli import group_empty, profile_settings, read_events, stop_group
 from timeweb_ledger import Ledger
-from timeweb_runner import ADAPTER, Inputs, RESULT, SOURCE_SITE, execute
+from timeweb_runner import ADAPTER, Inputs, RESULT, SOURCE_SITE, execute, runner_revision
 
 
 SESSION_ID = "12345678-1234-1234-1234-123456789abc"
@@ -69,6 +69,20 @@ class TimewebRunnerTest(unittest.TestCase):
         path = self.root / (name + ".json")
         path.write_bytes(encoded(value))
         return path, digest(path.read_bytes())
+
+    def test_T03_revision_requires_clean_runner_source(self):
+        self.assertEqual(runner_revision(self.workspace), self.base)
+        source = self.workspace / "source.py"
+        source.write_text("fixture = 1\n", encoding="utf-8")
+        with self.assertRaisesRegex(Blocked, "runner_checkout_dirty"):
+            runner_revision(self.workspace)
+        self.git("add", "--", "source.py")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "--quiet", "-m", "tracked fixture")
+        self.assertEqual(runner_revision(self.workspace), self.git("rev-parse", "HEAD").strip())
+        source.write_text("fixture = 2\n", encoding="utf-8")
+        with self.assertRaisesRegex(Blocked, "runner_checkout_dirty"):
+            runner_revision(self.workspace)
 
     def approve(self, registry_models=None, **overrides):
         item = {"number": 1, "kind": "issue", "executor": "Codex", "head": self.base,
