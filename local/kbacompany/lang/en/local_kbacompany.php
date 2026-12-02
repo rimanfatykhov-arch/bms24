@@ -10288,3 +10288,8 @@ $string['dailyreports_due_counts'] = 'Day totals by the reporting schedule';
 $string['dailyreports_due_by'] = 'Due by {$a}';
 $string['dailyreports_due_own_missed'] = 'The deadline has passed: {$a}. Submit the report as soon as possible.';
 $string['dailyreports_due_own_notrequired'] = 'A report for this day is not required by the company reporting schedule.';
+// BMS nav blocks (OWN-20261202-NAV-DOC-FIN, 2026-12-02): separate Office and Finance blocks in the sidebar.
+$string['bmsworkspace_group_office'] = 'Office';
+$string['bmsworkspace_group_finance'] = 'Finance';
+$string['officews_enabled_navhelp'] = 'When on, the sidebar shows a separate "Office" block: a read-only overview of the documents, approvals, acknowledgements and decision tasks the user can already open. When off, neither the page nor the menu block exists. No data is created or changed.';
+$string['financews_enabled_navhelp'] = 'When on, users who can already open the financial model see a separate "Finance" block in the sidebar: a read-only overview of scenarios, financial responsibility centres, financial statements, budgets, plan-fact and resource gates. When off, neither the page nor the menu block exists. No data is created or changed.';

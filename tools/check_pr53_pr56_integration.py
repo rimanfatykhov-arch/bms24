@@ -153,6 +153,10 @@ def check(root=ROOT):
     # See docs/reconcile/daily-reports-r5b-source-preservation.json.
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8'
+    # BMS nav blocks (OWN-20261202-NAV-DOC-FIN): separate Office and Finance sidebar blocks; append after R5b.
+    # See docs/reconcile/nav-doc-fin-blocks-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'e6aed30d9bd4ee990f772c5bb166aa46dd9cc2604e7aef7ecc9e38f9edb0a009'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6227dbbfa8326ed6bc62d46b4a8edc076a259840d0d342c66387792e819916cc'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
