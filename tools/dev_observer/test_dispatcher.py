@@ -506,6 +506,43 @@ class Delivery(Base):
         dtr, pin = make(approval="go-test-r2", revision=2)
         self.assertEqual(self.env.deliver(dtr, pin, self.claim(dtr))["state"], "REVIEW")
 
+    def test_h2_deliver_with_stale_fence_is_claim_invalid(self):
+        claim = self.claim()
+        outcome = self.env.deliver(self.dtr, self.pin, dict(claim, fence=claim["fence"] + 1))
+        self.assertEqual((outcome["state"], outcome["reason"]), ("BLOCKED", "claim_invalid"))
+        self.assertEqual((self.env.transitions(), self.env.ncalls()), ([], 0))
+
+    def test_h2_stop_for_own_task_blocks_delivery(self):
+        claim = self.claim()
+        self.env.store.set_stop(self.dtr["task_id"])
+        outcome = self.env.deliver(self.dtr, self.pin, claim)
+        self.assertEqual((outcome["state"], outcome["reason"]), ("BLOCKED", "stopped"))
+        self.assertEqual((self.env.transitions(), self.env.sent(), self.env.ncalls()), ([], 0, 0))
+
+    def test_h2_result_bound_to_other_run_task_or_revision_is_not_review_ready(self):
+        for index, (key, value) in enumerate((("run_id", "ad-other-run"), ("task_id", "SYN-99"), ("revision", 7))):
+            env = Env(self.root / "r{}".format(index))
+            claim = self.claim(env=env)
+            result = dict(reply_for(self.dtr, claim["run_id"])["result"], **{key: value})
+            reply = {"result": result, "result_sha256": sha(encoded(result))}
+            outcome = env.deliver(self.dtr, self.pin, claim, env.transport(reply))
+            receipt = outcome["ledger"]
+            self.assertEqual((outcome["state"], receipt["status"], receipt["reason"], outcome["result"]),
+                             ("UNCERTAIN", "RECOVERY_REQUIRED", "dispatch_outcome_unknown", None))
+            self.assertNotIn("REVIEW_READY", [row["state"] for row in env.transitions()])
+            self.assertEqual((env.sent(), env.ncalls()), (1, 1))
+
+    def test_n3_busy_ledger_status_after_deadline_still_returns_outcome(self):
+        class BusyStatus(Ledger):
+            def status(self, run_id):
+                raise LedgerError("control_busy")
+        env = Env(self.root / "b", ledger_clock=Clock(steps=[NOW, NOW, NOW + 1000]))
+        claim = self.claim(env=env)
+        busy = BusyStatus(env.paths[0], env.paths[1], clock=env.ledger_clock)
+        outcome = env.deliver(self.dtr, self.pin, claim, ledger=busy)
+        self.assertEqual((outcome["state"], outcome["ledger"]["status"]), ("UNCERTAIN", "RECOVERY_REQUIRED"))
+        self.assertEqual((env.sent(), env.ncalls()), (1, 0))
+
     def test_o1_result_returned_after_ledger_deadline_is_late_evidence(self):
         claim = self.claim()
 

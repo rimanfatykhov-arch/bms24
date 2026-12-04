@@ -532,7 +532,11 @@ def _deliver_locked(store, db, state, now, claim, dtr, pin, approval, request, l
     except LedgerError as error:
         reply, failure = None, error.code
     result, late = None, False
-    if failure == "deadline_expired" and ledger.status(run_id).get("status") == "STARTING":
+    try:  # N3: a busy or broken Ledger here must still end in a fail-closed outcome, not an exception.
+        unsent = failure == "deadline_expired" and ledger.status(run_id).get("status") == "STARTING"
+    except LedgerError:
+        unsent = False
+    if unsent:
         evidence = {"status": "BLOCKED", "reason": "deadline_expired"}
     elif failure:
         evidence = {"status": "FAILED", "reason": "dispatch_failed"}
