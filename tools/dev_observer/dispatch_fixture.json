@@ -1,0 +1,278 @@
+{
+  "fixture_version": 1,
+  "scope": "offline-fixtures-only-no-owner-grant; AD-S1 dispatcher tests; no network, no tokens",
+  "source": "bms24-context audits/2026-12-02-agent-dispatcher-ad01/AD01_CLOUD_FIRST_FIXTURE.json (code_ref 85ed6c21)",
+  "as_of": "2026-12-03T06:00:05Z",
+  "now": "2026-12-03T06:00:05Z",
+  "dtr": {
+    "schema_version": 1,
+    "task_id": "SYN-01",
+    "revision": 2,
+    "title": "Синтетическая сумма для dry-run",
+    "line": "BDO Agent Dispatcher AD-01 / AD-02",
+    "assignment": {
+      "executor": "Codex",
+      "session_label": "synthetic",
+      "source_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/198#issuecomment-7356670077"
+    },
+    "kind": "synthetic",
+    "repository": "https://github.com/rimanfatykhov-arch/bms24",
+    "number": 900001,
+    "exact_ref": {
+      "head": "85ed6c21f757eaa933784757624d3d2d77de671f",
+      "base": null,
+      "tree": null
+    },
+    "branch": "feat/dispatch-offline-fixture",
+    "worktree": null,
+    "action": "synthetic_run",
+    "runner_card": "bdo3-synthetic-sum-v1",
+    "approved_scope": {
+      "allowed_paths": [],
+      "forbidden_paths": [
+        "**"
+      ],
+      "allowed_operations": [
+        "read_repo"
+      ],
+      "notes": "dry-run only"
+    },
+    "gate": "none",
+    "limits": {
+      "wall_seconds": 600,
+      "max_attempts": 1,
+      "cost_limit_rub": 0,
+      "not_before": "2026-12-03T06:00:00Z",
+      "expires_at": "2026-12-03T07:00:00Z"
+    },
+    "acceptance": {
+      "criteria": [
+        "result.total == 37"
+      ],
+      "reviewer": "Claude",
+      "reviewer_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432"
+    },
+    "dependencies": [],
+    "priority": 5,
+    "hold": false,
+    "authorization": {
+      "decision_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432",
+      "method": "operator_pin",
+      "approved_digest": "a4bc6d581032145370099bc55d61e38c559e404e3a941558eb7587fe729d2044",
+      "approved_at": "2026-12-03T05:50:00Z"
+    }
+  },
+  "pin": {
+    "schema_version": 1,
+    "method": "operator_pin",
+    "decision_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432",
+    "approved_at": "2026-12-03T05:50:00Z",
+    "task_id": "SYN-01",
+    "revision": 2,
+    "approved_digest": "a4bc6d581032145370099bc55d61e38c559e404e3a941558eb7587fe729d2044",
+    "executor": "Codex",
+    "reviewer": "Claude",
+    "not_before": "2026-12-03T06:00:00Z",
+    "expires_at": "2026-12-03T07:00:00Z",
+    "max_attempts": 1,
+    "cost_limit_rub": 0,
+    "approval_id": "go-ad2-syn01-r2",
+    "request_sha256": "34f2cb17d2c2971e17d724a6bf248456df7aacdf0d2c58986dff23ce10456f52"
+  },
+  "snapshot": {
+    "schema_version": 1,
+    "registry": {
+      "id": 198,
+      "url": "https://github.com/rimanfatykhov-arch/bms24/issues/198",
+      "updated_at": null
+    },
+    "mode": "offline",
+    "main": "85ed6c21f757eaa933784757624d3d2d77de671f",
+    "collected_at": "2026-12-03T06:00:00+00:00",
+    "complete": true,
+    "fresh": true,
+    "consistent": true,
+    "errors": [],
+    "observations": [
+      {
+        "number": 900001,
+        "kind": "issue",
+        "url": "https://github.com/rimanfatykhov-arch/bms24/issues/900001",
+        "executor": "Codex",
+        "registry_status": null,
+        "state": "open",
+        "draft": null,
+        "merged": null,
+        "mergeable": null,
+        "changed": false,
+        "comments": [],
+        "reviews": [],
+        "runs": [],
+        "head": "85ed6c21f757eaa933784757624d3d2d77de671f",
+        "tree": null,
+        "base": null
+      }
+    ],
+    "findings": [
+      {
+        "number": 900001,
+        "kind": "issue",
+        "source": "https://github.com/rimanfatykhov-arch/bms24/issues/900001",
+        "sources": [
+          "https://github.com/rimanfatykhov-arch/bms24/issues/900001",
+          "https://github.com/rimanfatykhov-arch/bms24/issues/198"
+        ],
+        "collected_at": "2026-12-03T06:00:00+00:00",
+        "head": "85ed6c21f757eaa933784757624d3d2d77de671f",
+        "tree": null,
+        "base": null,
+        "executor": "Codex",
+        "status": "READY",
+        "reason": "observed_preconditions_met",
+        "recommended_action": "Review the evidence for this task.",
+        "dependencies": [],
+        "ci": "NOT RUN",
+        "independent_review": "NOT RUN",
+        "verified_verdict": null,
+        "release": "HOLD",
+        "release_reason": "release_evidence_missing",
+        "docs": "DOC-SYNC HOLD",
+        "docs_detail": "NOT RUN"
+      }
+    ]
+  },
+  "queue": {
+    "schema_version": 1,
+    "main": "85ed6c21f757eaa933784757624d3d2d77de671f",
+    "registry_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/198#issuecomment-7356670077",
+    "priorities_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432",
+    "tasks": [
+      {
+        "number": 900001,
+        "executor": "Codex",
+        "reviewer": "Claude",
+        "action": "continue_work",
+        "hold": false,
+        "priority": 5,
+        "dependencies": [],
+        "branch": "feat/dispatch-offline-fixture",
+        "head": "85ed6c21f757eaa933784757624d3d2d77de671f",
+        "base": null,
+        "tree": null
+      }
+    ]
+  },
+  "golden_plan_sha256": "ebc5d9d89aa73b3cbfe88eb02382b4abb2e9480753dd15537b08b14c0feac32b",
+  "e2e": {
+    "dtr": {
+      "schema_version": 1,
+      "task_id": "SYN-02",
+      "revision": 1,
+      "title": "Синтетическая сумма для dry-run",
+      "line": "BDO Agent Dispatcher AD-01 / AD-02",
+      "assignment": {
+        "executor": "Claude",
+        "session_label": "synthetic-e2e",
+        "source_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/198#issuecomment-7356670077"
+      },
+      "kind": "synthetic",
+      "repository": "https://github.com/rimanfatykhov-arch/bms24",
+      "number": 900001,
+      "exact_ref": {
+        "head": "85ed6c21f757eaa933784757624d3d2d77de671f",
+        "base": null,
+        "tree": null
+      },
+      "branch": "bdo/ad-s1-e2e-fixture",
+      "worktree": null,
+      "action": "synthetic_run",
+      "runner_card": "bdo3-synthetic-sum-v1",
+      "approved_scope": {
+        "allowed_paths": [],
+        "forbidden_paths": [
+          "**"
+        ],
+        "allowed_operations": [
+          "read_repo"
+        ],
+        "notes": "dry-run only"
+      },
+      "gate": "none",
+      "limits": {
+        "wall_seconds": 600,
+        "max_attempts": 1,
+        "cost_limit_rub": 0,
+        "not_before": "2026-12-03T06:00:00Z",
+        "expires_at": "2026-12-03T07:00:00Z"
+      },
+      "acceptance": {
+        "criteria": [
+          "result.total == 37"
+        ],
+        "reviewer": "Codex",
+        "reviewer_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432"
+      },
+      "dependencies": [],
+      "priority": 5,
+      "hold": false,
+      "authorization": {
+        "decision_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432",
+        "method": "operator_pin",
+        "approved_digest": "70f9927e9177a4f06c468207119f6d471c92db9b68115039798ea2a5614f3356",
+        "approved_at": "2026-12-03T05:50:00Z"
+      }
+    },
+    "pin": {
+      "schema_version": 1,
+      "method": "operator_pin",
+      "decision_ref": "https://github.com/rimanfatykhov-arch/bms24/issues/205#issuecomment-7356668432",
+      "approved_at": "2026-12-03T05:50:00Z",
+      "task_id": "SYN-02",
+      "revision": 1,
+      "approved_digest": "70f9927e9177a4f06c468207119f6d471c92db9b68115039798ea2a5614f3356",
+      "executor": "Claude",
+      "reviewer": "Codex",
+      "not_before": "2026-12-03T06:00:00Z",
+      "expires_at": "2026-12-03T07:00:00Z",
+      "max_attempts": 1,
+      "cost_limit_rub": 0,
+      "approval_id": "go-ad2-syn02-r1",
+      "request_sha256": "44104144c5a64c5d1199f7ee89942255ed3d56803ff234e2e261aa6d237b8f02"
+    },
+    "slot": "claude-slot-1",
+    "result": {
+      "head_sha": "a8bf3fe820420facbd03211999d9bd5b83dfa03a",
+      "tree_sha": "5cbc0fcb5d3a9e227f9cdbef14b4956912a0e7a4",
+      "diff_sha256": "dca5123056d103ec02165feccf555418a0d9e0784f1b5591ebb2c4b082734d4b"
+    },
+    "ack": {
+      "author": "Claude",
+      "comment_id": 7420900001,
+      "after": 10
+    },
+    "ci": {
+      "workflow": "BMS24 Dev AI checks",
+      "ci_run_id": 9100000001,
+      "conclusion": "success",
+      "required": [
+        "checks",
+        "php74-syntax"
+      ],
+      "jobs": {
+        "checks": "success",
+        "php74-syntax": "success"
+      },
+      "after": 20
+    },
+    "review_ack": {
+      "author": "Codex",
+      "comment_id": 7420900002,
+      "after": 30
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "author": "Codex",
+      "after": 40
+    }
+  }
+}
