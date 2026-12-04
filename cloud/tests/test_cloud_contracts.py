@@ -262,6 +262,12 @@ class SemanticTests(ContextMixin, unittest.TestCase):
         self.assertEqual(cc.ts("2026-11-15T00:00:00.1Z"), cc.ts("2026-11-15T00:00:00.100Z"))
         self.assertEqual(cc.ts("2026-11-15T00:00:00Z"), cc.ts("2026-11-15T03:00:00+03:00"))
         self.assertLess(cc.ts("2026-11-15T00:00:00.999999999Z"), cc.ts("2026-11-15T00:00:01Z"))
+        # Beyond float precision (17 significant digits): a float-based fraction would compare these equal.
+        self.assertLess(cc.ts("2026-11-15T00:00:00.1Z"), cc.ts("2026-11-15T00:00:00.100000000000000000001Z"))
+        self.assertLess(cc.ts("2026-11-15T00:00:00.1000000000000000000001Z"),
+                        cc.ts("2026-11-15T00:00:00.1000000000000000000002Z"))
+        self.assertLess(cc.ts("2026-11-15T00:00:00.99999999999999999999Z"), cc.ts("2026-11-15T00:00:01Z"))
+        self.assertEqual(cc.ts("2026-11-15T00:00:00.100000000000000000000Z"), cc.ts("2026-11-15T00:00:00.1Z"))
 
     def test_as_of_with_trailing_newline_is_schema_format(self):
         clean = self.base_payload()
@@ -321,6 +327,24 @@ class SemanticTests(ContextMixin, unittest.TestCase):
             with self.subTest(as_of=value):
                 self.assertEqual(self.codes_for(payload), ["SCHEMA_FORMAT"])
                 self.assertFalse(cc.format_ok("date-time", value))
+
+    def test_date_time_rejects_a_non_ascii_digit_in_every_position(self):
+        """Year, month, day, hour, minute, second, fraction and both offset fields, one digit at a time."""
+        valid = "2026-11-20T10:20:30.5+03:00"
+        self.assertTrue(cc.format_ok("date-time", valid))
+        positions = [i for i, char in enumerate(valid) if char.isdigit()]
+        self.assertEqual(len(positions), 19)
+        for index in positions:
+            for zero in ("٠", "０"):  # Arabic-Indic and fullwidth digits of the same value
+                value = valid[:index] + chr(ord(zero) + int(valid[index])) + valid[index + 1:]
+                with self.subTest(position=index, value=value):
+                    self.assertFalse(cc.format_ok("date-time", value))
+                    payload = self.base_payload()
+                    payload["as_of"] = value
+                    self.assertEqual(self.codes_for(payload), ["SCHEMA_FORMAT"])
+                    registry_date = self.base_payload()
+                    registry_date["registry"]["customers"][0]["created_at"] = value
+                    self.assertEqual(self.codes_for(registry_date), ["SCHEMA_FORMAT"])
 
     def test_formats_are_ascii_only(self):
         self.assertTrue(cc.format_ok("uuid", "a0000000-000a-4000-8000-000000000001"))
@@ -484,7 +508,8 @@ class SchemaSubsetTests(unittest.TestCase):
                 self.assertEqual(cc.ecma_pattern(pattern).pattern, pattern[:-1] + "\\Z")
 
     def test_untranslatable_pattern_fails_closed(self):
-        for pattern in ("^\\s+$", "\\S", "[^]", "[]", "x\\", "\\Ax\\Z", "(?P<n>x)", "(?i)x", "[a"):
+        for pattern in ("^\\s+$", "\\S", "[^]", "[]", "x\\", "\\Ax\\Z", "x\\Z", "\\Ax", "[]a]",
+                        "[^]a]", "(?P<n>x)", "(?i)x", "[a"):
             with self.subTest(pattern=pattern):
                 schema = cc.Schema({"type": "string", "pattern": pattern})
                 self.assertEqual(schema.keyword_errors(), [("#", "pattern:%s" % pattern)])
