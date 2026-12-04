@@ -285,6 +285,67 @@ class SemanticTests(ContextMixin, unittest.TestCase):
                 self.assertTrue(cc.format_ok(name, value))
                 self.assertFalse(cc.format_ok(name, value + "\n"))
 
+    # Independent review of c7c5715 (#209): the same "$"-before-final-"\n" and Unicode-\d class outside `format`.
+    LINE_BREAKS = ("\n", "\r\n", "\r", " ", "\t", " ")
+    ARABIC_INDIC_2026 = "٢٠٢٦"
+
+    def test_schema_pattern_rejects_trailing_line_break(self):
+        clean = self.base_payload()
+        self.assertEqual(clean["registry"]["workspaces"][0]["slug"], "synthetic-a")
+        self.assertEqual(self.codes_for(clean), [])
+        for suffix in self.LINE_BREAKS:
+            payload = self.base_payload()
+            payload["registry"]["workspaces"][0]["slug"] += suffix
+            with self.subTest(suffix=suffix):
+                self.assertEqual(self.codes_for(payload), ["SCHEMA_PATTERN"])
+        leading = self.base_payload()
+        leading["registry"]["workspaces"][0]["slug"] = "\nsynthetic-a"
+        self.assertEqual(self.codes_for(leading), ["SCHEMA_PATTERN"])
+
+    def test_secretref_must_be_the_whole_string(self):
+        clean = self.base_payload()
+        ref = clean["registry"]["integration_connections"][0]["credential_reference"]
+        self.assertEqual(ref, "secretref://synthetic/b/bitrix")
+        self.assertEqual(self.codes_for(clean), [])
+        for value in [ref + s for s in self.LINE_BREAKS] + ["\n" + ref, ref + "\nplain-secret", "secretref://٢x"]:
+            payload = self.base_payload()
+            payload["registry"]["integration_connections"][0]["credential_reference"] = value
+            with self.subTest(value=value):
+                self.assertEqual(self.codes_for(payload), ["INV_RAW_SECRET"])
+
+    def test_date_time_rejects_non_ascii_digits(self):
+        for value in (self.ARABIC_INDIC_2026 + "-11-20T00:00:00Z", "2026-11-20T00:00:00.٥Z",
+                      "2026-11-20T00:00:00+0٣:00", "２０２６-11-20T00:00:00Z"):
+            payload = self.base_payload()
+            payload["as_of"] = value
+            with self.subTest(as_of=value):
+                self.assertEqual(self.codes_for(payload), ["SCHEMA_FORMAT"])
+                self.assertFalse(cc.format_ok("date-time", value))
+
+    def test_formats_are_ascii_only(self):
+        self.assertTrue(cc.format_ok("uuid", "a0000000-000a-4000-8000-000000000001"))
+        self.assertFalse(cc.format_ok("uuid", "a0000000-000a-4000-8000-00000000000١"))
+        self.assertTrue(cc.format_ok("uri", "https://example.invalid/x?y=1"))
+        for bad in ("https://example.invalid/é", "https://example.invalid/a b",
+                    "https://example.invalid/a b", "https://example.invalid/x\r\n"):
+            with self.subTest(uri=bad):
+                self.assertFalse(cc.format_ok("uri", bad))
+
+    def _catalog_codes(self, code):
+        catalog = copy.deepcopy(self.ctx["catalog"])
+        extra = copy.deepcopy([d for d in catalog["definitions"] if d["code"] == "mgmt.core"][0])
+        extra.update(code=code, depends_on=[])
+        catalog["definitions"].append(extra)
+        report = cc.Report()
+        cc.check_catalog(catalog, report, "test")
+        return report.codes()
+
+    def test_entitlement_code_shape_is_whole_string_ascii(self):
+        self.assertNotIn("INV_NAMESPACE", self._catalog_codes("mgmt.synthetic_extra"))
+        for code in ["mgmt.synthetic_extra" + s for s in self.LINE_BREAKS] + ["mgmt.synthetic_١", "\nmgmt.x"]:
+            with self.subTest(code=code):
+                self.assertIn("INV_NAMESPACE", self._catalog_codes(code))
+
 
 class CliTests(unittest.TestCase):
     def test_no_command_is_usage_error(self):
@@ -358,6 +419,52 @@ class SchemaSubsetTests(unittest.TestCase):
         self.assertEqual(schema.validate(None), [])
         self.assertEqual(schema.validate("x"), [])
         self.assertEqual([e[0] for e in schema.validate("y")], ["SCHEMA_PATTERN"])
+
+    def test_pattern_is_ecma_search_without_implicit_anchors(self):
+        unanchored = cc.Schema({"type": "string", "pattern": "b+"})
+        self.assertEqual(unanchored.validate("abbc"), [])  # search, not match: the schema sets anchors
+        self.assertEqual(unanchored.validate("ab\n"), [])
+        self.assertEqual([e[0] for e in unanchored.validate("ac")], ["SCHEMA_PATTERN"])
+        anchored = cc.Schema({"type": "string", "pattern": "^x$"})
+        self.assertEqual(anchored.validate("x"), [])
+        for bad in ("x\n", "x\r\n", "x\r", "x ", "\nx"):
+            self.assertEqual([e[0] for e in anchored.validate(bad)], ["SCHEMA_PATTERN"], repr(bad))
+        digits = cc.Schema({"type": "string", "pattern": "^\\d+$"})
+        self.assertEqual(digits.validate("2026"), [])
+        self.assertEqual([e[0] for e in digits.validate("٢٠٢٦")], ["SCHEMA_PATTERN"])
+        dot = cc.Schema({"type": "string", "pattern": "^a.b$"})
+        self.assertEqual(dot.validate("a-b"), [])
+        for terminator in ("\n", "\r", " ", " "):
+            self.assertEqual([e[0] for e in dot.validate("a%sb" % terminator)], ["SCHEMA_PATTERN"], repr(terminator))
+        self.assertEqual(cc.Schema({"type": "string", "pattern": "^[$.]+$"}).validate("$.$"), [])  # literal in a class
+
+    def test_every_contract_pattern_is_anchored_and_unchanged(self):
+        """All schema patterns in contracts are ^...$: the rewrite only drops Python's final-"\\n" leniency."""
+        found = []
+
+        def walk(node):
+            if isinstance(node, dict):
+                if isinstance(node.get("pattern"), str):
+                    found.append(node["pattern"])
+                for value in node.values():
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+        for path in (cc.SCHEMA, cc.PKG_SCHEMA, cc.PKG_MODEL):
+            walk(cc.load_json(path))
+        self.assertTrue(found)
+        for pattern in found:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(pattern.startswith("^") and pattern.endswith("$"))
+                self.assertEqual(cc.ecma_pattern(pattern).pattern, pattern[:-1] + "\\Z")
+
+    def test_untranslatable_pattern_fails_closed(self):
+        for pattern in ("^\\s+$", "\\S", "[^]", "[]", "x\\", "\\Ax\\Z", "(?P<n>x)", "(?i)x", "[a"):
+            with self.subTest(pattern=pattern):
+                schema = cc.Schema({"type": "string", "pattern": pattern})
+                self.assertEqual(schema.keyword_errors(), [("#", "pattern:%s" % pattern)])
+                self.assertEqual([e[0] for e in schema.validate("x")], ["SCHEMA_PATTERN"])
 
     def test_date_time_format_is_a_real_instant(self):
         schema = cc.Schema({"type": "string", "format": "date-time"})

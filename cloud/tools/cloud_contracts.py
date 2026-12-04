@@ -22,7 +22,7 @@ import re
 import sys
 import zipfile
 
-VALIDATOR_VERSION = "0.1.3"
+VALIDATOR_VERSION = "0.1.4"
 EXIT_OK, EXIT_VIOLATIONS, EXIT_USAGE = 0, 1, 2
 
 CLOUD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,14 +46,20 @@ SUPPORTED_SCHEMA_KEYWORDS = {
     "minimum", "maximum", "anyOf", "format",
     "x-bms-vocabulary", "x-moodle-enum", "x-bms-external-schema",
 }
+# Every regex that validates a value is applied with fullmatch() and compiled with re.ASCII, digits
+# spelled [0-9]: Python "$" also matches before a final "\n", and a Unicode "\d" accepts non-ASCII
+# digits such as U+0662. Schema `pattern` keeps ECMA-262 search semantics, see ecma_pattern().
 FORMATS = {
-    "uuid": re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"),
-    "date-time": re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"),
-    "uri": re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:\S+$"),
+    "uuid": re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", re.ASCII),
+    "date-time": re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?"
+                            r"(Z|([+-])([0-9]{2}):([0-9]{2}))", re.ASCII),
+    "uri": re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[!-~]+", re.ASCII),  # RFC 3986: printable ASCII, no space
 }
+# Detectors (search on purpose: a secret anywhere in a key or value is a finding; broader is safer).
 SECRET_KEY = re.compile(r"(passw(or)?d|secret|token|api[_-]?key|private[_-]?key)", re.I)
 SECRET_VALUE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-SECRETREF = re.compile(r"^secretref://[a-z0-9][a-z0-9/_.-]*$")
+SECRETREF = re.compile(r"secretref://[a-z0-9][a-z0-9/_.-]*", re.ASCII)  # fullmatch only
+ENTITLEMENT_CODE = re.compile(r"[a-z]+(\.[a-z0-9_]+)+", re.ASCII)  # fullmatch only
 INACTIVE_WS = {"suspended", "closing", "closed"}
 NEEDS_PRIMARY = {"provisioning", "active", "degraded", "suspended", "closing"}
 RESOLUTIONS = {"aligned_to_package", "moved_to_extension", "derived", "cloud1a_extension", "open_clarification"}
@@ -99,7 +105,7 @@ def ts(value):
     The key is (UTC datetime to the whole second, exact fractional second as Decimal), so
     .100Z < .900Z within one second and .1Z == .100Z; no digit of the fraction is dropped.
     """
-    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))", value)
+    match = FORMATS["date-time"].fullmatch(value)
     year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
     fraction = decimal.Decimal("0" + match.group(7)) if match.group(7) else decimal.Decimal(0)
     offset = datetime.timedelta(0)
@@ -113,9 +119,64 @@ def ts(value):
     return (instant.astimezone(datetime.timezone.utc), fraction)
 
 
+_ECMA_OUTSIDE_CLASS = {"$": r"\Z", ".": "[^\\n\\r\\u2028\\u2029]"}
+_PATTERNS = {}
+
+
+def ecma_pattern(pattern):
+    r"""Compile a JSON Schema `pattern` (ECMA-262, no implicit anchors) to a Python regex, or None.
+
+    Search semantics stay: the schema sets its own anchors. Where Python reads the same text
+    differently it is rewritten: "$" becomes "\Z" (Python "$" also matches before a final "\n"),
+    "." excludes every ECMA line terminator, and re.ASCII gives \d \w \b their ECMA (ASCII) meaning.
+    Not translated, so None (unsupported, fail closed): ECMA \s / \S (Unicode-aware), \A / \Z (Python
+    anchors, ECMA letters), Python-only groups such as (?P<n>...) or inline flags, a trailing
+    backslash, an empty ECMA class "[]" / "[^]", and anything Python cannot compile.
+    """
+    if not isinstance(pattern, str):
+        return None
+    if pattern not in _PATTERNS:
+        out, i, in_class, ok = [], 0, False, True
+        while ok and i < len(pattern):
+            char = pattern[i]
+            if char == "\\":
+                ok = i + 1 < len(pattern) and pattern[i + 1] not in "sSAZ"
+                out.append(pattern[i:i + 2])
+                i += 2
+                continue
+            if in_class:
+                in_class = char != "]"
+                out.append(char)
+            elif char == "[":
+                in_class = True
+                start = i + 2 if pattern[i + 1:i + 2] == "^" else i + 1
+                ok = pattern[start:start + 1] != "]"
+                out.append(pattern[i:start])
+                i = start
+                continue
+            else:
+                if pattern.startswith("(?", i):  # ECMA groups only: (?: (?= (?! (?<= (?<!
+                    ok = pattern.startswith(("(?:", "(?=", "(?!", "(?<=", "(?<!"), i)
+                out.append(_ECMA_OUTSIDE_CLASS.get(char, char))
+            i += 1
+        compiled = None
+        if ok and not in_class:
+            try:
+                compiled = re.compile("".join(out), re.ASCII)
+            except re.error:
+                compiled = None
+        _PATTERNS[pattern] = compiled
+    return _PATTERNS[pattern]
+
+
+def pattern_ok(pattern, value):
+    compiled = ecma_pattern(pattern)
+    return compiled is not None and compiled.search(value) is not None
+
+
 def format_ok(name, value):
     """Shape check plus, for date-time, a real calendar date/time and offset (no traceback on 2026-02-30)."""
-    if not FORMATS[name].fullmatch(value):  # fullmatch: "$" alone would accept a trailing newline
+    if not isinstance(value, str) or not FORMATS[name].fullmatch(value):
         return False
     if name == "date-time":
         try:
@@ -164,6 +225,8 @@ class Schema:
                     errors.append((path, key))
                 if key == "format" and value not in FORMATS:
                     errors.append((path, "format:%s" % value))
+                if key == "pattern" and ecma_pattern(value) is None:
+                    errors.append((path, "pattern:%s" % value))
                 if key in ("properties", "$defs"):
                     for name, sub in value.items():
                         walk(sub, "%s/%s/%s" % (path, key, name))
@@ -204,7 +267,7 @@ class Schema:
         if "enum" in node and value not in node["enum"]:
             out.append(("SCHEMA_ENUM", where, "%r not in %s" % (value, node["enum"])))
         if isinstance(value, str):
-            if "pattern" in node and not re.search(node["pattern"], value):
+            if "pattern" in node and not pattern_ok(node["pattern"], value):
                 out.append(("SCHEMA_PATTERN", where, "%r does not match %s" % (value, node["pattern"])))
             if "minLength" in node and len(value) < node["minLength"]:
                 out.append(("SCHEMA_MIN_LENGTH", where, "too short"))
@@ -423,7 +486,7 @@ def check_catalog(catalog, report, scope):
             report.add("INV_DUPLICATE_CODE", scope, path, "duplicate entitlement code %s" % code)
         seen.add(code)
         defs[code] = item
-        if code.split(".")[0] not in namespaces or not re.match(r"^[a-z]+(\.[a-z0-9_]+)+$", code):
+        if code.split(".")[0] not in namespaces or not (isinstance(code, str) and ENTITLEMENT_CODE.fullmatch(code)):
             report.add("INV_NAMESPACE", scope, path, "code %s outside declared namespaces" % code)
         for field in ("owner", "layer", "type", "capability_class"):
             if not item.get(field):
@@ -704,7 +767,8 @@ def check_payload(payload, ctx, report, scope, catalog=None):
         company = conn.get("company_uuid")
         if company is not None and not linked(conn["workspace_uuid"], company):
             report.add("INV_CROSS_WORKSPACE_REFERENCE", scope, path + "/company_uuid", "company not linked to workspace")
-        if not SECRETREF.match(conn["credential_reference"]):
+        ref = conn["credential_reference"]
+        if not (isinstance(ref, str) and SECRETREF.fullmatch(ref)):
             report.add("INV_RAW_SECRET", scope, path + "/credential_reference", "credential_reference must be a secretref:// reference")
 
     # customers and subscriptions: vocabulary and provenance
