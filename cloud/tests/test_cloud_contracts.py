@@ -211,6 +211,80 @@ class SemanticTests(ContextMixin, unittest.TestCase):
         registry_date["registry"]["customers"][0]["created_at"] = "2026-04-31T00:00:00Z"
         self.assertEqual(self.codes_for(registry_date), ["SCHEMA_FORMAT"])
 
+    # Codex review of 776db35 (#209): fractional seconds and a trailing newline in date-time values.
+    def _closed_job(self, closed_at, created_at, reactivated_at=None):
+        """P04 with workspace A closed at closed_at and its job created at created_at, same second allowed."""
+        payload = copy.deepcopy(self.fixtures["P04_closed_then_reactivated"]["payload"])
+        ws = self._ws(payload, "a")
+        payload["registry"]["workspaces"][0]["closed_at"] = closed_at
+        job = [j for j in payload["registry"]["provisioning_jobs"] if j["job_uuid"] == "40000000-000a-4000-8000-000000000001"][0]
+        job["created_at"] = created_at
+        events = payload["registry"]["audit_events"]
+        for event in events:
+            if event["target_id"] == ws and event["action"] == "cloud.workspace.closed":
+                event["occurred_at"] = closed_at
+            if event["target_id"] == job["job_uuid"]:
+                event["occurred_at"] = created_at
+        reactivation = [e for e in events if e["action"] == "cloud.workspace.reactivated" and e["target_id"] == ws][0]
+        if reactivated_at is None:
+            events.remove(reactivation)
+        else:
+            reactivation["occurred_at"] = reactivated_at
+        return payload
+
+    def test_job_after_closure_in_same_second_without_reactivation_rejected(self):
+        self.assertEqual(self.codes_for(self._closed_job("2026-11-15T00:00:00.100Z", "2026-11-15T00:00:00.900Z")),
+                         ["INV_CLOSED_WORKSPACE_JOB"])
+        # Digits beyond microseconds still order the instants; offsets are normalised to UTC.
+        self.assertEqual(self.codes_for(self._closed_job("2026-11-15T00:00:00.1000001Z", "2026-11-15T00:00:00.1000002Z")),
+                         ["INV_CLOSED_WORKSPACE_JOB"])
+        self.assertEqual(self.codes_for(self._closed_job("2026-11-15T00:00:00.100Z", "2026-11-15T03:00:00.900+03:00")),
+                         ["INV_CLOSED_WORKSPACE_JOB"])
+
+    def test_job_at_or_before_closure_in_same_second_allowed(self):
+        for closed_at, created_at in (("2026-11-15T00:00:00.100Z", "2026-11-15T00:00:00.100Z"),
+                                      ("2026-11-15T00:00:00.100Z", "2026-11-15T00:00:00.1Z"),
+                                      ("2026-11-15T00:00:00.900Z", "2026-11-15T00:00:00.100Z"),
+                                      ("2026-11-15T00:00:00.5Z", "2026-11-15T00:00:00Z")):
+            with self.subTest(closed_at=closed_at, created_at=created_at):
+                self.assertEqual(self.codes_for(self._closed_job(closed_at, created_at)), [])
+
+    def test_job_after_closure_with_reactivation_in_same_second_allowed(self):
+        payload = self._closed_job("2026-11-15T00:00:00.100Z", "2026-11-15T00:00:00.900Z",
+                                   reactivated_at="2026-11-15T00:00:00.500Z")
+        self.assertEqual(self.codes_for(payload), [])
+        late = self._closed_job("2026-11-15T00:00:00.100Z", "2026-11-15T00:00:00.900Z",
+                                reactivated_at="2026-11-15T00:00:00.950Z")
+        self.assertEqual(self.codes_for(late), ["INV_CLOSED_WORKSPACE_JOB"])
+
+    def test_ts_orders_fractional_seconds_exactly(self):
+        self.assertLess(cc.ts("2026-11-15T00:00:00.100Z"), cc.ts("2026-11-15T00:00:00.900Z"))
+        self.assertEqual(cc.ts("2026-11-15T00:00:00.1Z"), cc.ts("2026-11-15T00:00:00.100Z"))
+        self.assertEqual(cc.ts("2026-11-15T00:00:00Z"), cc.ts("2026-11-15T03:00:00+03:00"))
+        self.assertLess(cc.ts("2026-11-15T00:00:00.999999999Z"), cc.ts("2026-11-15T00:00:01Z"))
+
+    def test_as_of_with_trailing_newline_is_schema_format(self):
+        clean = self.base_payload()
+        self.assertEqual(self.codes_for(clean), [])
+        for suffix in ("\n", "\r\n", " ", "\t"):
+            payload = self.base_payload()
+            payload["as_of"] = clean["as_of"] + suffix
+            with self.subTest(suffix=suffix):
+                self.assertEqual(self.codes_for(payload), ["SCHEMA_FORMAT"])
+        leading = self.base_payload()
+        leading["as_of"] = "\n" + clean["as_of"]
+        self.assertEqual(self.codes_for(leading), ["SCHEMA_FORMAT"])
+        registry_date = self.base_payload()
+        registry_date["registry"]["customers"][0]["created_at"] += "\n"
+        self.assertEqual(self.codes_for(registry_date), ["SCHEMA_FORMAT"])
+
+    def test_formats_reject_trailing_newline(self):
+        for name, value in (("date-time", "2026-11-01T09:00:00Z"), ("date-time", "2026-11-01T09:00:00.5+03:00"),
+                            ("uuid", "a0000000-000a-4000-8000-000000000001"), ("uri", "https://example.invalid/x")):
+            with self.subTest(format=name, value=value):
+                self.assertTrue(cc.format_ok(name, value))
+                self.assertFalse(cc.format_ok(name, value + "\n"))
+
 
 class CliTests(unittest.TestCase):
     def test_no_command_is_usage_error(self):

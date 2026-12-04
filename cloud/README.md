@@ -1,4 +1,4 @@
-# BMS Cloud — CLOUD-1a contracts and offline validator (v0.1.2, PROPOSED)
+# BMS Cloud — CLOUD-1a contracts and offline validator (validator v0.1.3, contracts v0.1.2, PROPOSED)
 
 Scope per the CLOUD-1a v0.1 specification in issue #204 (comment 7236767050), built on
 CLOUD-0 (#207, Codex PASS on `b030331`) and owner decisions OD-1/3/6/7/8/9.
@@ -48,7 +48,10 @@ the nine package entities exactly once, and that the reconciliation pins the sam
 reads three Moodle files read-only (`workspace_mapping_service.php`,
 `entitlement_snapshot_service.php`, `bms_tariff_catalog_service.php`) to detect drift in the cloudmap
 enums, the `mgmt.*` snapshot rule and the legacy tariff codes. The JSON Schema support is a fail-closed
-subset that fully covers the imported schema. `format` (uuid, date-time, uri) is asserted (C9).
+subset that fully covers the imported schema. `format` (uuid, date-time, uri) is asserted (C9) on the
+whole string: a leading or trailing newline or space is `SCHEMA_FORMAT`. Date-time values are compared
+as exact instants: offsets are normalised to UTC and every digit of the fractional second is kept, so
+`.100Z` is before `.900Z` of the same second and `.1Z` equals `.100Z`.
 
 ## REG-002 import (IMPORTED)
 

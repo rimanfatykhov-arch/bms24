@@ -14,6 +14,7 @@ or application ACL test and must not be reported as one.
 import argparse
 import copy
 import datetime
+import decimal
 import hashlib
 import json
 import os
@@ -21,7 +22,7 @@ import re
 import sys
 import zipfile
 
-VALIDATOR_VERSION = "0.1.2"
+VALIDATOR_VERSION = "0.1.3"
 EXIT_OK, EXIT_VIOLATIONS, EXIT_USAGE = 0, 1, 2
 
 CLOUD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -93,22 +94,28 @@ def sha256_file(path):
 
 
 def ts(value):
-    """Parse an RFC 3339 timestamp (already format-checked) to an aware datetime."""
-    match = re.match(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$", value)
+    """Parse an RFC 3339 timestamp (already format-checked) to a totally ordered instant key.
+
+    The key is (UTC datetime to the whole second, exact fractional second as Decimal), so
+    .100Z < .900Z within one second and .1Z == .100Z; no digit of the fraction is dropped.
+    """
+    match = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))", value)
     year, month, day, hour, minute, second = (int(match.group(i)) for i in range(1, 7))
+    fraction = decimal.Decimal("0" + match.group(7)) if match.group(7) else decimal.Decimal(0)
     offset = datetime.timedelta(0)
-    if match.group(7) != "Z":
-        if int(match.group(9)) > 23 or int(match.group(10)) > 59:
-            raise ValueError("UTC offset out of range: %s" % match.group(7))
-        offset = datetime.timedelta(hours=int(match.group(9)), minutes=int(match.group(10)))
-        if match.group(8) == "-":
+    if match.group(8) != "Z":
+        if int(match.group(10)) > 23 or int(match.group(11)) > 59:
+            raise ValueError("UTC offset out of range: %s" % match.group(8))
+        offset = datetime.timedelta(hours=int(match.group(10)), minutes=int(match.group(11)))
+        if match.group(9) == "-":
             offset = -offset
-    return datetime.datetime(year, month, day, hour, minute, second, tzinfo=datetime.timezone(offset))
+    instant = datetime.datetime(year, month, day, hour, minute, second, tzinfo=datetime.timezone(offset))
+    return (instant.astimezone(datetime.timezone.utc), fraction)
 
 
 def format_ok(name, value):
     """Shape check plus, for date-time, a real calendar date/time and offset (no traceback on 2026-02-30)."""
-    if not FORMATS[name].match(value):
+    if not FORMATS[name].fullmatch(value):  # fullmatch: "$" alone would accept a trailing newline
         return False
     if name == "date-time":
         try:
