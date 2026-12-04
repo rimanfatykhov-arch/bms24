@@ -94,3 +94,26 @@ python -B tools/dev_observer/timeweb_golden.py --cli <absolute-cli-path> --cli-s
 ```
 
 The first command refuses the request after fingerprinting. The second runs the pinned CLI, broker, ledger and local HTTP fixture in the same namespace. It checks one POST, exact canonical bytes, the synthetic result and confirmed process-group exit. Worker containment, the rollback anchor and the target CPU require separate verification.
+
+## AD-S1 dispatcher
+
+`dispatcher.py` is the first offline slice of the Agent Dispatcher (AD-S1, specification `AD01_NEXT_SLICE_S1.md` at bms24-context `e368b40e`). It is fake-only. There is no network client, token reading or process launch, and it does not write to GitHub. It imports `runner.encoded`, `scheduler.build_plan` and the #216 `timeweb_ledger.Ledger` as libraries without changing them.
+
+- `load_dtr` / `verify_pin` check DTR v1 strictly by hand and recompute `approved_digest = sha256(encoded(record − authorization))`. They match the external `operator_pin` (decision, task, revision, digest, route, window, limits, `approval_id`) and the SHA256 of the exact request bytes from `render_request`. `owner_signature` is refused. Comment or ACK text is never parsed as an assignment.
+- `compile_queue` turns only `synthetic_run` into a queue v1 `continue_work` row. Other task types, unmapped dependencies and dependency cycles become `BLOCKED`.
+- `ClaimStore` (`dispatch.sqlite3` plus a separate anchor file) keeps one hash-chained journal. Claims, branch occupancy, STOP/quota flags and the closed flag are projections of it. Every write takes `BEGIN IMMEDIATE` and reads the clock under that lock. A rolled-back copy gives `store_mismatch`. A claim is never released automatically. `release` is an operator call and is refused while the Ledger holds the run.
+- `deliver` is the only send point and is called only from tests with `FakeTransport`. It runs `reserve → dispatch → finish` on one Ledger in one process, and `finish` runs immediately after `send()` returns. Any outcome after `SENT` without a confirmed result is `RECOVERY_REQUIRED` / `UNCERTAIN`, and there is no retry. A result returned after the Ledger deadline is stored as `late_evidence` and never becomes `REVIEW_READY` (review note O1). A repeated `reserve` that answers `approval_conflict` for the same run (O2) or refuses without a Ledger record (O3, no `finish`) never dispatches.
+- The `transport_invoked` marker is informational only and is lost with the uncommitted transaction on a crash. Whether a request was sent is decided only by Ledger `SENT`.
+- `reduce` is pure. Ledger `RECOVERY_REQUIRED` always gives `UNCERTAIN`. `ACCEPTED` needs the executor ACK, a result bound to the receipt, CI on the same head, the reviewer ACK and a verdict whose keys all match, signed by the assigned reviewer, who is not the executor.
+- `reconcile` only calls `Ledger.status`. It holds every claim and closes the store on a Ledger rollback.
+
+The CLI is dry-run by default and has no `deliver`:
+
+```console
+python -B tools/dev_observer/dispatcher.py validate --dtr task.json --pin pin.json
+python -B tools/dev_observer/dispatcher.py plan --dtr task.json --snapshot snapshot.json --as-of 2026-12-03T06:00:05Z
+python -B tools/dev_observer/dispatcher.py claim --dtr task.json --pin pin.json --slot claude-slot-1 --store <dir>/dispatch.sqlite3 --store-anchor <other dir>/anchor.sqlite3 [--init] [--apply]
+python -B tools/dev_observer/dispatcher.py status --store <dir>/dispatch.sqlite3 --store-anchor <other dir>/anchor.sqlite3
+```
+
+`heartbeat`, `stop` and `reconcile` take the same store arguments; `reconcile` also takes `--ledger` and `--ledger-anchor`. The tests in `test_dispatcher.py` cover NS-01…15, NS-17…31, NS-33, NS-33c, NS-33k (a real `os._exit` child process), NS-34…37, E2E-01…07 and O1–O3. During those tests an audit hook refuses sockets and process launch, except the single NS-33k child. Known limits: the transport answer is awaited inside both locks, so only a synchronous fake transport is allowed. A slot held by `RECOVERY_REQUIRED` stays busy in the Ledger with no time limit. There is no manual submit path (AD-S1M) and no automatic heartbeat.
