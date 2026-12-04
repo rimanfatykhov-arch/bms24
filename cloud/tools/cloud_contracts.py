@@ -22,7 +22,7 @@ import re
 import sys
 import zipfile
 
-VALIDATOR_VERSION = "0.1.4"
+VALIDATOR_VERSION = "0.1.5"
 EXIT_OK, EXIT_VIOLATIONS, EXIT_USAGE = 0, 1, 2
 
 CLOUD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -69,6 +69,11 @@ class UsageError(Exception):
     """Unreadable input or bad invocation (exit 2)."""
 
 
+def ascii_text(text):
+    r"""Diagnostics are ASCII on every console: a payload value with U+0662 prints as ٢, not a crash."""
+    return str(text).encode("ascii", "backslashreplace").decode("ascii")
+
+
 class Report:
     def __init__(self):
         self.items = []
@@ -80,7 +85,7 @@ class Report:
         return sorted({c for c, s, _, _ in self.items if scope is None or s == scope})
 
     def lines(self):
-        return ["ERROR %s scope=%s path=%s :: %s" % item for item in sorted(set(self.items))]
+        return [ascii_text("ERROR %s scope=%s path=%s :: %s" % item) for item in sorted(set(self.items))]
 
 
 def load_json(path):
@@ -1152,7 +1157,7 @@ def main(argv=None):
     try:
         if args.command == "verify-reg002":
             ok, lines = verify_reg002(args.zip, load_json(MANIFEST), args.extract)
-            print("\n".join(lines))
+            print(ascii_text("\n".join(lines)))
             return EXIT_OK if ok else EXIT_VIOLATIONS
         ctx = build_context(args.repo_root)
         report = Report()
@@ -1163,13 +1168,13 @@ def main(argv=None):
         else:
             check_payload(load_json(args.payload), ctx, report, "payload:" + os.path.basename(args.payload))
     except UsageError as exc:
-        print("USAGE_ERROR %s" % exc, file=sys.stderr)
+        print(ascii_text("USAGE_ERROR %s" % exc), file=sys.stderr)
         return EXIT_USAGE
     code = EXIT_VIOLATIONS if report.items else EXIT_OK
     if args.json:
         print(json.dumps({"validator_version": VALIDATOR_VERSION, "exit_code": code,
                           "violations": [dict(zip(("code", "scope", "path", "message"), i)) for i in sorted(set(report.items))],
-                          "fixtures": results}, ensure_ascii=False, indent=2, sort_keys=True))
+                          "fixtures": results}, ensure_ascii=True, indent=2, sort_keys=True))
     else:
         for row in results:
             print("%s %s %s" % ("PASS" if row["pass"] else "FAIL", row["kind"], row["fixture_id"]))

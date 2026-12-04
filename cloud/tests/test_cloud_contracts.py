@@ -386,6 +386,30 @@ class CliTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_non_ascii_value_diagnostic_prints_on_a_legacy_console(self):
+        """N36 printed to a cp1251 stdout (Windows console) is a diagnostic, not a UnicodeEncodeError."""
+        payload = cc.load_fixtures(cc.FIXTURES)["N36_non_ascii_digits_date"]["payload"]
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, "n36.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False)
+            for argv in (("check", path), ("--json", "check", path)):
+                raw = io.BytesIO()
+                console = io.TextIOWrapper(raw, encoding="cp1251", errors="strict", newline="\n")
+                with contextlib.redirect_stdout(console), contextlib.redirect_stderr(io.StringIO()):
+                    code = cc.main(list(argv))
+                console.flush()
+                text = raw.getvalue().decode("ascii")
+                with self.subTest(argv=argv):
+                    self.assertEqual(code, cc.EXIT_VIOLATIONS)
+                    self.assertIn("SCHEMA_FORMAT", text)
+                    self.assertIn("\\u0662", text)
+            doc = json.loads(run_cli("--json", "check", path)[1])
+            self.assertIn("٢", doc["violations"][0]["message"])  # JSON escapes, the value is intact
+        finally:
+            shutil.rmtree(tmp)
+
     def test_missing_fixture_folder_is_usage_error(self):
         self.assertEqual(run_cli("validate", "--fixtures", os.path.join(HERE, "nope"))[0], cc.EXIT_USAGE)
 

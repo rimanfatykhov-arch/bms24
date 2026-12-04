@@ -1,4 +1,4 @@
-# BMS Cloud — CLOUD-1a contracts and offline validator (validator v0.1.4, contracts v0.1.2, PROPOSED)
+# BMS Cloud — CLOUD-1a contracts and offline validator (validator v0.1.5, contracts v0.1.2, PROPOSED)
 
 Scope per the CLOUD-1a v0.1 specification in issue #204 (comment 7236767050), built on
 CLOUD-0 (#207, Codex PASS on `b030331`) and owner decisions OD-1/3/6/7/8/9.
@@ -41,6 +41,8 @@ python -m unittest discover -s cloud/tests -v             # BMS24_REG002_ZIP=<zi
 Exit codes: `0` valid, `1` contract violations, `2` bad invocation or unreadable input
 (including unreadable Moodle sources or a missing imported member). Diagnostics are sorted and stable:
 `ERROR <INVARIANT> scope=<contract:…|fixture:<id>|payload:<file>> path=<json-pointer> :: <message>`.
+Diagnostics are ASCII: a non-ASCII character in a value is printed as a `\uXXXX` escape (`--json` uses JSON escapes),
+so no console encoding can turn a violation into a traceback.
 
 `validate` re-hashes the imported members against the manifest (`PKG_HASH_MISMATCH`), checks
 that the package model and its exchange schema agree (`PKG_MODEL_DRIFT`), that the overlay maps
