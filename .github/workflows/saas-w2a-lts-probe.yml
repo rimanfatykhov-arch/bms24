@@ -1,0 +1,88 @@
+name: SAAS-W2a Moodle LTS compatibility probe
+# Probe branch only (findings, no fixes). Never runs on main or pull requests.
+on:
+  push:
+    branches: [probe/saas-w2a-lts-compat]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: saas-w2a-lts-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    name: ${{ matrix.cell.name }}-${{ matrix.moodle.v }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        moodle:
+          # Latest tags on 2026-12-05. PHP/DB from each release's admin/environment.xml.
+          - {v: '4.5', tag: v4.5.17, ref: 9bf85a81cca25af2547355ad8950c40118567833, php: '8.3',
+             engine: Percona 8.0.46-37, image: 'percona/percona-server:8.0.46-37@sha256:a4ba7d1afd325f40bc6d65b6455fb4f15388638dfa39e3b85f9755755fd9ec2d'}
+          - {v: '5.3', tag: v5.3.2, ref: 07e0b772dd712500fb508b6c0515da33f323b1f6, php: '8.3',
+             engine: Percona 8.4.13-13, image: 'percona/percona-server:8.4.13-13@sha256:6df6ad036805caca8a6c6dd6e41e9ed3b376f72dc66a8be8ee65045f1d221c04'}
+        cell:
+          - {name: K, plugins: kbacompany}
+          - {name: KC, plugins: kbacompany kbacorporate}
+    services:
+      database:
+        image: ${{ matrix.moodle.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: isolated-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pisolated-ci-only"
+          --health-interval=10s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          repository: moodle/moodle
+          ref: ${{ matrix.moodle.ref }}
+          persist-credentials: false
+          path: moodle-core
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.moodle.php }}
+          extensions: mysqli, intl, zip, gd, soap, mbstring, curl, sodium, exif
+          ini-values: max_input_vars=5000, memory_limit=2048M
+          coverage: none
+          tools: composer:2.8
+      - name: Install Moodle test dependencies (release's own composer.lock)
+        working-directory: moodle-core
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Provision Moodle PHPUnit locales
+        run: sudo locale-gen en_AU.UTF-8
+      - name: Probe (install, plugin install, repeat upgrade, cron, PHPUnit, noise scan)
+        env:
+          CELL: ${{ matrix.cell.name }}-${{ matrix.moodle.v }}
+          PLUGINS: ${{ matrix.cell.plugins }}
+          MOODLE_ROOT: ${{ github.workspace }}/moodle-core
+          CANDIDATE_ROOT: ${{ github.workspace }}/candidate
+          TEST_ROOT: ${{ runner.temp }}/lts
+          DBTYPE: mysqli
+          DBHOST: 127.0.0.1
+          DBPORT: '3306'
+          DBUSER: root
+          DBPASS: isolated-ci-only
+        run: |
+          python3 candidate/tools/ci/lts_probe.py
+          cat "$RUNNER_TEMP/lts/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lts-probe-${{ matrix.cell.name }}-${{ matrix.moodle.v }}
+          path: |
+            ${{ runner.temp }}/lts/report.json
+            ${{ runner.temp }}/lts/summary.md
+            ${{ runner.temp }}/lts/logs/
+          retention-days: 30
+          if-no-files-found: warn
