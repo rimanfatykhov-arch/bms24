@@ -167,6 +167,25 @@ def cron():
         code, len(failed), len(ours), ('\n' + '\n'.join(failed[:30])) if failed else '')
 
 
+def bms_tasks():
+    """A fresh install schedules plugin tasks in the future, so cron.php alone never runs them: force each one."""
+    results, bad = {}, []
+    for p in PLUGINS:
+        tasks = re.findall(r"'classname'\s*=>\s*'\\?([^']+)'", (PUBLIC / 'local' / p / 'db' / 'tasks.php').read_text())
+        for cls in tasks:
+            cls = re.sub(r'\\+', r'\\', cls).lstrip('\\')  # '\\\\' in PHP source -> one backslash
+            log = '04b-task__%s.log' % re.sub(r'\W+', '_', cls).strip('_')
+            code = sh(['php', 'admin/cli/scheduled_task.php', '--execute=\\' + cls], log)
+            text = (LOGS / log).read_text(errors='replace')
+            ok = code == 0 and 'Scheduled task complete' in text and not re.search(r'Scheduled task failed|Exception|Fatal error', text)
+            results[cls] = 'PASS' if ok else 'FAIL'
+            if not ok:
+                bad.append('%s: exit %d\n%s' % (cls, code, tail(log, 15)))
+    report['bms_tasks'] = results
+    return ('PASS' if results and not bad else 'FAIL'), '%d tasks, %d failed%s' % (
+        len(results), len(bad), ('\n' + '\n'.join(bad)) if bad else '')
+
+
 def phpunit():
     code = sh(['php', str((PUBLIC / 'admin/tool/phpunit/cli/init.php').relative_to(CORE))], '05-phpunit-init.log')
     if code != 0:
@@ -185,7 +204,8 @@ def phpunit():
             xml = junit / ('%s__%s.xml' % (p, path.stem))
             log = 'phpunit__%s__%s.log' % (p, path.stem)
             t = time.time()
-            rc = sh(['php', 'vendor/bin/phpunit', '--configuration', 'phpunit.xml', '--log-junit', str(xml), str(path)], log)
+            extra = ['--display-deprecations', '--display-warnings'] if re.search(r'PHPUnit 1\d', ver) else []
+            rc = sh(['php', 'vendor/bin/phpunit', '--configuration', 'phpunit.xml', *extra, '--log-junit', str(xml), str(path)], log)
             entry = {'exit': rc, 'seconds': round(time.time() - t, 1)}
             if xml.exists() and xml.stat().st_size:
                 try:
@@ -276,6 +296,7 @@ def main():
         step('plugin_versions', plugin_versions_in_db)
         step('repeat_upgrade', repeat_upgrade)
         step('cron', cron)
+        step('bms_tasks', bms_tasks)
     # PHPUnit uses its own fresh database, so it runs even when the site install failed.
     if not ok and not any((PUBLIC / 'local' / p).exists() for p in PLUGINS):
         copy_plugins()
