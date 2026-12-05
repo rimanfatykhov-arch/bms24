@@ -177,6 +177,16 @@ final class finance_workspace_service_test extends \advanced_testcase {
         return $out;
     }
 
+    private function nav_group_keys(string $company, bool $canmanagement): array {
+        $routes = new \ReflectionMethod(bms_ui_service::class, 'routes');
+        $routes->setAccessible(true);
+        $groups = new \ReflectionMethod(bms_ui_service::class, 'navigation_groups');
+        $groups->setAccessible(true);
+        $model = $routes->invoke(null, $company, ['incoming' => 0, 'tasks' => 0, 'overdue' => 0], $canmanagement, false,
+            'financeworkspace');
+        return array_column($groups->invoke(null, $model), 'key');
+    }
+
     public function test_switch_off_means_no_route_and_no_menu_item(): void {
         $s = $this->fixture();
         set_config(finance_workspace_service::SETTING, 0, 'local_kbacompany');
@@ -189,17 +199,26 @@ final class finance_workspace_service_test extends \advanced_testcase {
             $this->assertSame('financews_disabled', $e->errorcode);
         }
         $this->assertArrayNotHasKey('financeworkspace', $this->nav_items($s['a']['uuid'], true));
+        // No empty "Finance" block while the switch is off; the financial model stays in "Architecture".
+        $this->assertNotContains('finance', $this->nav_group_keys($s['a']['uuid'], true));
+        $this->assertSame('architecture', $this->nav_items($s['a']['uuid'], true)['financialmodel']['group']);
 
         set_config(finance_workspace_service::SETTING, 1, 'local_kbacompany');
         $items = $this->nav_items($s['a']['uuid'], true);
         $this->assertArrayHasKey('financeworkspace', $items);
-        $this->assertSame('architecture', $items['financeworkspace']['group']);
+        // OWN-20261202-NAV-DOC-FIN: "Finance" is its own sidebar block, not an item of "Architecture".
+        $this->assertSame('finance', $items['financeworkspace']['group']);
         $this->assertTrue($items['financeworkspace']['active']);
         $this->assertStringContainsString('finance.php', $items['financeworkspace']['url']);
-        $keys = array_keys(array_filter($items, static function(array $i): bool { return $i['group'] === 'architecture'; }));
-        $this->assertSame(array_search('financeworkspace', $keys, true) + 1, array_search('financialmodel', $keys, true));
-        // Without the existing financial gate there is no menu item even when the switch is on.
+        $this->assertSame('architecture', $items['financialmodel']['group']);
+        $financekeys = array_keys(array_filter($items, static function(array $i): bool { return $i['group'] === 'finance'; }));
+        $this->assertSame(['financeworkspace'], $financekeys);
+        $order = $this->nav_group_keys($s['a']['uuid'], true);
+        $this->assertContains('finance', $order);
+        $this->assertGreaterThan(array_search('management', $order, true), array_search('finance', $order, true));
+        // Without the existing financial gate there is no menu item, and no block, even when the switch is on.
         $this->assertArrayNotHasKey('financeworkspace', $this->nav_items($s['a']['uuid'], false));
+        $this->assertNotContains('finance', $this->nav_group_keys($s['a']['uuid'], false));
     }
 
     public function test_manager_sees_plan_fact_by_currency_and_no_fact_is_not_zero(): void {

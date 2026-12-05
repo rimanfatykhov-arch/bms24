@@ -2692,6 +2692,8 @@ def office_workspace_checks(obs, exitcode=None):
                 menu = [x for x in pg.get('menu') or [] if x.get('visible')]
                 require(len(menu) == 1 and menu[0].get('uuid') == obs['company'] and menu[0].get('current') == 'page',
                         'exactly one current Office item expected in the %s px owned menu: %r' % (r['width'], pg.get('menu')))
+                require(menu[0].get('block') == ['office.php'],
+                        'Office must be its own sidebar block at %s px (OWN-20261202-NAV-DOC-FIN): %r' % (r['width'], menu[0].get('block')))
 
     def sections():
         rows, _ = run()
@@ -2824,6 +2826,8 @@ def finance_workspace_checks(obs, exitcode=None):
                 menu = [x for x in pg.get('menu') or [] if x.get('visible')]
                 require(len(menu) == 1 and menu[0].get('uuid') == obs['company'] and menu[0].get('current') == 'page',
                         'exactly one current Finance item expected in the %s px owned menu: %r' % (r['width'], pg.get('menu')))
+                require(menu[0].get('block') == ['finance.php'],
+                        'Finance must be its own sidebar block at %s px (OWN-20261202-NAV-DOC-FIN): %r' % (r['width'], menu[0].get('block')))
 
     def sections():
         rows, _ = run()
