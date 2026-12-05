@@ -74,7 +74,8 @@ def check(root=ROOT):
         # ADR-0009 R1 appends five additive daily report tables, ADR-0010 two more (dreportcc, dreportset);
         # every earlier table definition is unchanged.
         # R5a appends three more (rptcalendar, dreportoff, dreportabs); see daily-reports-r5a-source-preservation.json.
-        target = {'local/kbacompany/db/install.xml': '7ab700a0459af874deaa2bef392636bd07b5a788db59d3c50773e7a54ef9dedf'}.get(name, expected)
+        # DOC-W3 appends three more (offseries, offrec, offrev); see docs/office/DOC_W3_INCOMING_DECISIONS.md.
+        target = {'local/kbacompany/db/install.xml': 'f15d9bcb95e103d1eae5b4f2ed7147d753af9ad49cef46681b06d0301c3042c8'}.get(name, expected)
         if digest(root/name)!=target:
             errors.append('shared schema/helper changed: '+name)
     # UX-1: exact append-only language/scoped CSS follow-up over E2.
@@ -153,6 +154,10 @@ def check(root=ROOT):
     # See docs/reconcile/daily-reports-r5b-source-preservation.json.
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8'
+    # DOC-W3 incoming register (owner decisions 27.11.2026, #196): officein_* RU/EN block after the R5b #175 block.
+    # See docs/reconcile/office-incoming-doc-w3-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'fcee38f39e7c5953dc73fba6df9131bcf3a0c512cfcbbccb3f31ed0b91bb73f2'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6be8081aed479940bcc9709f09b69fdd5382a2582e75777f0b573efc94fb55d7'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
@@ -165,7 +170,7 @@ def check(root=ROOT):
         errors.append('one historical0902 release note was lost')
     upgrade=(root/'local/kbacompany/db/upgrade.php').read_text(encoding='utf-8')
     versions=[int(v) for v in re.findall(r'upgrade_plugin_savepoint\(true,\s*(\d+)',upgrade)]
-    if len(versions)!=487 or versions!=sorted(set(versions)) or versions[-5:]!=[2026111100,2026111600,2026111601,2026112301,2026112400]:
+    if len(versions)!=488 or versions!=sorted(set(versions)) or versions[-6:]!=[2026111100,2026111600,2026111601,2026112301,2026112400,2026112700]:
         errors.append('merged upgrade chronology/identity changed')
     driver=(root/'tools/tests/moodle_acceptance.php').read_text(encoding='utf-8')
     for ref in [plan['pr53_sha'],plan['pr56_sha']]:

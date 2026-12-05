@@ -78,6 +78,11 @@ R3_KEYS=[b'communication_object_dailyreport',b'dailyreports_discussion_title',b'
          b'dailyreports_discussion_note',b'dailyreports_discussion_empty',b'dailyreports_discussion_readonly',
          b'dailyreports_discussion_empty_message',b'dailyreports_discussion_files']
 OFFICE_MARKER=b'\n// DOC-W2 Office workspace (2026-11-24): read-only overview over existing documents, approvals and decisions.\n'
+OFFICEIN_MARKER=(b'\n// DOC-W3 Office incoming register (2026-11-27): owner decisions #196, numbering, registrar rights, '
+                 b'journal.\n')
+_OFFICEIN=json.loads((ROOT/'docs/reconcile/office-incoming-doc-w3-source-preservation.json').read_text(encoding='utf-8'))
+OFFICEIN_BEFORE={lang:next(r['before_sha256_lf'] for r in _OFFICEIN['files']
+                           if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php') for lang in ('en','ru')}
 _OFFICE=json.loads((ROOT/'docs/reconcile/office-workspace-doc-w2-source-preservation.json').read_text(encoding='utf-8'))
 OFFICE_BEFORE={lang:next(r['before_sha256_lf'] for r in _OFFICE['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
                for lang in ('en','ru')}
@@ -127,7 +132,7 @@ def lang_bytes(lang):
     name=f'local/kbacompany/lang/{lang}/local_kbacompany.php'
     data=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
     row=next(r for r in _TER['files'] if r['path']==name)
-    # Blocks appended after #187 (FIN-W2) are not part of the terminology file: bind #187 to the prefix before them.
+    # Blocks appended after #187 (FIN-W2, then DOC-W3) are not part of the terminology file: bind #187 to the prefix before them.
     tail=b''
     if FINANCE_MARKER in data:
         data,tail=data.split(FINANCE_MARKER,1); tail=FINANCE_MARKER+tail
@@ -211,6 +216,14 @@ class Preservation(unittest.TestCase):
                                                     if R5B_MARKER in finance:
                                                         # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
                                                         finance,r5b=finance.split(R5B_MARKER)
+                                                        if OFFICEIN_MARKER in r5b:
+                                                            # DOC-W3 is appended after the R5b block: everything up to its marker is the file as merged with FIN-W2 and R5b.
+                                                            r5b,officein=r5b.split(OFFICEIN_MARKER)
+                                                            self.assertEqual(OFFICEIN_BEFORE[lang],hashlib.sha256(raw.split(OFFICEIN_MARKER)[0]).hexdigest())
+                                                            inkeys=keys(officein)
+                                                            self.assertEqual(112,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
+                                                            self.assertTrue(all(k.startswith((b'officein_',b'privacy:metadata:officeincoming')) for k in inkeys))
+                                                            self.assertFalse(set(inkeys)&set(keys(raw.split(OFFICEIN_MARKER)[0])))
                                                         self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
                                                         self.assertEqual(R5B_KEYS,keys(r5b))
                                                         self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
