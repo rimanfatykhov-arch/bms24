@@ -33,7 +33,17 @@ link to `/local/kbacompany/index.php?list=1`.
 `check_corporate_api126.py`: inventory count 817 → 819 (two added files). The new
 manifest and gate hashes are pinned in `tools/check_pr53_pr56_integration.py`.
 
+## Installable package (Corporate2613-derived)
+
+Production Corporate is the Corporate2613-derived 2026111100 package, built by
+`tools/build_corporate2613.py` from base `687c230` plus `release/corporate2613/compatibility.patch`,
+never from this `local/kbacorporate` tree. The same five changes are carried into that patch
+(exact apply, no offsets); `manifest.json` gains `added_paths` for the two new files
+(`file_count` 830 -> 832) and the builder accepts only exactly those. The resulting tree differs
+from the previous package in these five paths only.
+
 ## Release note
 
-New language strings need a cache purge on deploy (standard release step). Release is a
-separate decision; not deployed.
+Version is not bumped (2026111100), so rollback is code-only. Deploy and rollback must purge
+caches (`admin/cli/purge_caches.php`): new autoloaded class `implementation_entry_service`
+(review finding R1) and new language strings. Release is a separate decision; not deployed.
