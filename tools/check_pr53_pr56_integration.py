@@ -158,6 +158,10 @@ def check(root=ROOT):
     # See docs/reconcile/office-incoming-doc-w3-source-preservation.json.
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'fcee38f39e7c5953dc73fba6df9131bcf3a0c512cfcbbccb3f31ed0b91bb73f2'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6be8081aed479940bcc9709f09b69fdd5382a2582e75777f0b573efc94fb55d7'
+    # Implementation entry empty state (supersedes closed #19): Corporate inventory gains two added files
+    # (817 -> 819) and three modified ones. See docs/reconcile/IMPLEMENTATION_ENTRY_EMPTY_STATE.md.
+    reviewed_followup['docs/reconcile/corporate-api126-source.json'] = 'ec757bf6581e391ed846985da8a900a8da8512609d6b1320983dfb273556c206'
+    reviewed_followup['tools/check_corporate_api126.py'] = '890de10ce9089fb0231cae40f502bdca81dd0457e224d832938fadec03bdabae'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
