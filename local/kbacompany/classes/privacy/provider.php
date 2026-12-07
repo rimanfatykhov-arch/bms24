@@ -485,6 +485,12 @@ class provider implements
             'startday' => 'privacy:metadata:dailyreportabsences', 'endday' => 'privacy:metadata:dailyreportabsences',
             'createdby' => 'privacy:metadata:dailyreportabsences', 'modifiedby' => 'privacy:metadata:dailyreportabsences',
         ], 'privacy:metadata:dailyreportabsences');
+        // BMOS-A1.1: registries name the people who act on work principals, grants and position occupancy.
+        foreach (self::BMOS_USER_FIELDS as $table => $fields) {
+            $extra = $table === 'local_kbacompany_wpaudit' ? ['details', 'timecreated'] : ['timecreated'];
+            $collection->add_database_table($table, array_fill_keys(array_merge($fields, $extra),
+                'bmos_privacy_registry'), 'bmos_privacy_registry');
+        }
         $collection->add_user_preference(\local_kbacompany\local\communication_center_ui_service::SOUND_PREFERENCE,
             'privacy:metadata:preference:notificationsound');
         $collection->add_user_preference(\local_kbacompany\local\notification_bell_service::SIGNALLED_PREFERENCE,
@@ -683,6 +689,9 @@ class provider implements
             ['drlevel' => CONTEXT_SYSTEM, 'druser' => $userid, 'drreviewer' => $userid, 'drdecider' => $userid,
              'dractor' => $userid, 'drcopy' => $userid, 'drtop' => $userid, 'drmodifier' => $userid, 'drcal' => $userid,
              'droff' => $userid, 'drabs' => $userid, 'drabscreator' => $userid, 'drabsmodifier' => $userid]);
+        [$bmossql, $bmosparams] = self::bmos_exists_sql($userid);
+        $contextlist->add_from_sql('SELECT ctx.id FROM {context} ctx WHERE ctx.contextlevel = :bmoslevel AND (' .
+            $bmossql . ')', ['bmoslevel' => CONTEXT_SYSTEM] + $bmosparams);
         return $contextlist;
     }
 
@@ -694,6 +703,7 @@ class provider implements
             return;
         }
         self::export_daily_reports((int)$contextlist->get_user()->id, $systemcontext);
+        self::export_bmos_registries((int)$contextlist->get_user()->id, $systemcontext);
         $revocations = $DB->get_records_select('local_kbacompany_revoke',
             'userid = :subject OR revokedby = :revoker OR reopenedby = :opener',
             ['subject'=>$contextlist->get_user()->id,'revoker'=>$contextlist->get_user()->id,
@@ -1143,6 +1153,9 @@ class provider implements
                 $DB->delete_records($table);
             }
             $DB->delete_records('local_kbacompany_commrev');
+            foreach (array_keys(self::BMOS_USER_FIELDS) as $table) {
+                $DB->delete_records($table);
+            }
             self::document_files_for_privacy(null, true);
             self::forget_workflow(null);
             $DB->set_field_select('local_kbacompany_aclog', 'oldvalue', null, 'actorid <> 0');
@@ -1282,6 +1295,7 @@ class provider implements
         if (in_array($systemcontext->id, $contextlist->get_contextids())) {
             self::forget_revocation_audit((int)$contextlist->get_user()->id);
             self::forget_daily_reports((int)$contextlist->get_user()->id);
+            self::forget_bmos_registries((int)$contextlist->get_user()->id);
             self::document_files_for_privacy((int)$contextlist->get_user()->id, true);
             self::forget_workflow((int)$contextlist->get_user()->id);
             $where = ['actorid' => $contextlist->get_user()->id];
@@ -1558,6 +1572,140 @@ class provider implements
         }
         $records->close();
     }
+    /** BMOS-A1.1: the Moodle user fields of each registry table (agents have no Moodle user). */
+    private const BMOS_USER_FIELDS = [
+        'local_kbacompany_wprincipal' => ['userid', 'transportuserid', 'sponsoruserid', 'createdby', 'approvedby',
+            'revokedby'],
+        'local_kbacompany_wpaudit' => ['actoruserid'],
+        'local_kbacompany_wpgrant' => ['grantedby', 'revokedby'],
+        'local_kbacompany_wpdeleg' => ['delegatoruserid', 'approvedby', 'createdby'],
+        'local_kbacompany_posoccup' => ['supervisoruserid', 'approvedby', 'createdby'],
+        'local_kbacompany_posoccuplog' => ['actoruserid'],
+    ];
+
+    /**
+     * Audit events whose details name a person who is not necessarily the author: the assigned sponsor at
+     * registration and the former and new sponsor of a change (#205 Codex HOLD on #201).
+     */
+    private const BMOS_AUDIT_USER_KEYS = [
+        'registered' => ['sponsoruserid'],
+        'sponsor_changed' => ['from', 'to'],
+    ];
+
+    /**
+     * @return array [sql, params] audit rows of those events whose details hold this user id as a JSON integer
+     * (json_encode writes "key":id followed by "," or "}"); the caller confirms the key after decoding.
+     */
+    private static function bmos_audit_subject_sql(int $userid, string $alias, string $prefix): array {
+        global $DB;
+        [$insql, $params] = $DB->get_in_or_equal(array_keys(self::BMOS_AUDIT_USER_KEYS), SQL_PARAMS_NAMED,
+            $prefix . 'ev');
+        $id = $DB->sql_like_escape((string)$userid);
+        $params[$prefix . 'comma'] = '%:' . $id . ',%';
+        $params[$prefix . 'brace'] = '%:' . $id . '}%';
+        return ["{$alias}eventname {$insql} AND (" . $DB->sql_like($alias . 'details', ':' . $prefix . 'comma') .
+            ' OR ' . $DB->sql_like($alias . 'details', ':' . $prefix . 'brace') . ')', $params];
+    }
+
+    /** @return array audit rows whose details name this user under a known key, by id. */
+    private static function bmos_audit_subject_rows(int $userid): array {
+        global $DB;
+        [$sql, $params] = self::bmos_audit_subject_sql($userid, '', 'bmosas');
+        $rows = [];
+        foreach ($DB->get_records_select('local_kbacompany_wpaudit', $sql, $params, 'id ASC') as $row) {
+            $details = json_decode((string)$row->details, true);
+            foreach (self::BMOS_AUDIT_USER_KEYS[(string)$row->eventname] as $key) {
+                if (is_array($details) && isset($details[$key]) && is_int($details[$key])
+                        && $details[$key] === $userid) {
+                    $rows[(int)$row->id] = $row;
+                    break;
+                }
+            }
+        }
+        return $rows;
+    }
+
+    /** @return array [sql, params] true when any BMOS registry row names this user. */
+    private static function bmos_exists_sql(int $userid): array {
+        $parts = [];
+        $params = [];
+        $t = 0;
+        $n = 0;
+        foreach (self::BMOS_USER_FIELDS as $table => $fields) {
+            // One alias per table, one named parameter per field.
+            $alias = 'bt' . (++$t);
+            $or = [];
+            foreach ($fields as $field) {
+                $key = 'bmosu' . (++$n);
+                $or[] = "{$alias}.{$field} = :{$key}";
+                $params[$key] = $userid;
+            }
+            $parts[] = "EXISTS (SELECT 1 FROM {{$table}} {$alias} WHERE " . implode(' OR ', $or) . ')';
+        }
+        [$auditsql, $auditparams] = self::bmos_audit_subject_sql($userid, 'bas.', 'bmosas');
+        $parts[] = "EXISTS (SELECT 1 FROM {local_kbacompany_wpaudit} bas WHERE {$auditsql})";
+        return [implode(' OR ', $parts), $params + $auditparams];
+    }
+
+    /** Every BMOS registry row that names this user, by table; no secret is stored in these tables. */
+    private static function export_bmos_registries(int $userid, \context $context): void {
+        global $DB;
+        $data = [];
+        foreach (self::BMOS_USER_FIELDS as $table => $fields) {
+            $where = [];
+            $params = [];
+            foreach ($fields as $i => $field) {
+                $where[] = "{$field} = :u{$i}";
+                $params['u' . $i] = $userid;
+            }
+            $rows = $DB->get_records_select($table, implode(' OR ', $where), $params, 'id ASC');
+            if ($table === 'local_kbacompany_wpaudit') {
+                // Events that name this person in details although someone else wrote them.
+                $rows += self::bmos_audit_subject_rows($userid);
+                ksort($rows);
+            }
+            if ($rows) {
+                $data[$table] = array_values($rows);
+            }
+        }
+        if ($data) {
+            writer::with_context($context)->export_data([get_string('bmos_privacy_registry', 'local_kbacompany')],
+                (object)$data);
+        }
+    }
+
+    /**
+     * Registries are company security records: the person is removed from every row, from audit details written by
+     * them and from the sponsor ids other people's audit events name; the rows stay. A principal or occupancy that
+     * loses its sponsor or supervisor fails closed (the context requires a current member) and its authorisation
+     * revision moves on.
+     */
+    private static function forget_bmos_registries(int $userid): void {
+        global $DB;
+        $DB->execute('UPDATE {local_kbacompany_wprincipal} SET authzrevision = authzrevision + 1
+            WHERE sponsoruserid = :sponsor OR uuid IN (SELECT o.principaluuid FROM {local_kbacompany_posoccup} o
+                WHERE o.supervisoruserid = :supervisor)', ['sponsor' => $userid, 'supervisor' => $userid]);
+        $DB->set_field('local_kbacompany_wpaudit', 'details', null, ['actoruserid' => $userid]);
+        // The event stays in the history; only this person's id inside its details becomes 0.
+        foreach (self::bmos_audit_subject_rows($userid) as $row) {
+            $details = json_decode((string)$row->details, true);
+            foreach (self::BMOS_AUDIT_USER_KEYS[(string)$row->eventname] as $key) {
+                if (isset($details[$key]) && $details[$key] === $userid) {
+                    $details[$key] = 0;
+                }
+            }
+            $DB->set_field('local_kbacompany_wpaudit', 'details',
+                \local_kbacompany\local\bmos_registry::json($details), ['id' => $row->id]);
+        }
+        $DB->set_field('local_kbacompany_posoccuplog', 'details', null, ['actoruserid' => $userid]);
+        $DB->set_field('local_kbacompany_wprincipal', 'revokereason', null, ['revokedby' => $userid]);
+        foreach (self::BMOS_USER_FIELDS as $table => $fields) {
+            foreach ($fields as $field) {
+                $DB->set_field($table, $field, 0, [$field => $userid]);
+            }
+        }
+    }
+
     /** Own reports with every version, linked-task snapshot and decision; decisions this user made on others' reports. */
     private static function export_daily_reports(int $userid, \context $context): void {
         global $DB;

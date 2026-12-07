@@ -1,0 +1,20 @@
+{
+ "scope": "exact intentional source updates; not runtime or release acceptance",
+ "base_sha": "213010e22da60440c4cde86ee3b7f4b120c3389f (main after #175 R5b and FIN-W2 over #187 terminology, plugin 2026112400)",
+ "normalization": "CRLF to LF only",
+ "previous_evidence": "docs/reconcile/daily-reports-r5b-source-preservation.json (daily reports R5b block, the last block before BMOS)",
+ "decision": "BMOS-A0 PASS by Codex on 68b1dd07b1b75f1af94e6442e629d127f947b95b (#183, issue #84); owner order 28.11.2026 for BMOS-A1.1 (A1-01, A1-02), acceptance A0_09 section 3",
+ "change": "Append the BMOS-A1.1 block (13 bmos_* keys: switch, registry errors including the separate grant authority, privacy description; plus the capability name kbacompany:managebmosgrants, owner decision OD-A11-1 (a)) after the daily reports R5b block. Retain all preceding keys byte-for-byte. Schema step 2026112800 adds six registry tables; everything is behind local_kbacompany/bmos_enabled (default off).",
+ "files": [
+  {
+   "path": "local/kbacompany/lang/en/local_kbacompany.php",
+   "before_sha256_lf": "0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83",
+   "after_sha256_lf": "b212ee519c505827e78753fad804e761a3da321bd868e6543b3344c620b41637"
+  },
+  {
+   "path": "local/kbacompany/lang/ru/local_kbacompany.php",
+   "before_sha256_lf": "447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8",
+   "after_sha256_lf": "b20b6c7e79040c030b9ec444e52f084bd1bf850fb4586ba6cca9c9fda32fa1d3"
+  }
+ ]
+}

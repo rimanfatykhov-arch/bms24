@@ -94,6 +94,11 @@ R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyrep
 _R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
 R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+BMOS_MARKER=(b'\n// BMOS-A1.1 (2026-11-28): work principal, grant and position occupancy registries behind '
+             b'local_kbacompany/bmos_enabled (default off).\n')
+_BMOS=json.loads((ROOT/'docs/reconcile/bmos-a11-source-preservation.json').read_text(encoding='utf-8'))
+BMOS_BEFORE={lang:next(r['before_sha256_lf'] for r in _BMOS['files']
+                       if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php') for lang in ('en','ru')}
 _R2=json.loads((ROOT/'docs/reconcile/daily-reports-r2-source-preservation.json').read_text(encoding='utf-8'))
 R2_AFTER={lang:next(r['after_sha256_lf'] for r in _R2['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
           for lang in ('en','ru')}
@@ -211,6 +216,14 @@ class Preservation(unittest.TestCase):
                                                     if R5B_MARKER in finance:
                                                         # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
                                                         finance,r5b=finance.split(R5B_MARKER)
+                                                        if BMOS_MARKER in r5b:
+                                                            # BMOS-A1.1 follows R5b: the installed file (#187 + FIN-W2 + R5b) is byte-identical up to the BMOS marker.
+                                                            r5b,bmos=r5b.split(BMOS_MARKER)
+                                                            self.assertEqual(BMOS_BEFORE[lang],hashlib.sha256(raw.split(BMOS_MARKER)[0]).hexdigest())
+                                                            bmoskeys=keys(bmos)
+                                                            self.assertEqual(14,len(bmoskeys));self.assertEqual(len(bmoskeys),len(set(bmoskeys)))
+                                                            self.assertTrue(all(k.startswith(b'bmos_') or k == b'kbacompany:managebmosgrants' for k in bmoskeys))
+                                                            self.assertFalse(set(bmoskeys)&set(keys(data.split(BMOS_MARKER)[0])))
                                                         self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
                                                         self.assertEqual(R5B_KEYS,keys(r5b))
                                                         self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
