@@ -2,7 +2,7 @@
   "base_sha": "687c230595bce020fc001db91b3aac276f0fee7d",
   "version": 2026111100,
   "release": "0.40.13-bms.2",
-  "patch_sha256": "9431457141dbded072227d09b33fb16cbe8161b2c6dbbb77b0017b23f15e6e16",
+  "patch_sha256": "c044b1c5a480e9e44b8d6541d90e77bcaf2d7a8ec78ad493b404099ec2a8fea2",
   "changed_paths": [
     "classes/external/erp_api.php",
     "classes/local/access.php",
@@ -26,6 +26,9 @@
     "department_members.php",
     "departments.php",
     "development_plan.php",
+    "implementation.php",
+    "lang/en/local_kbacorporate.php",
+    "lang/ru/local_kbacorporate.php",
     "license_edit.php",
     "license_users.php",
     "licenses_manage.php",
@@ -48,7 +51,7 @@
     "tests/privacy_provider_test.php",
     "version.php"
   ],
-  "file_count": 830,
+  "file_count": 832,
   "files": {
     "05_AI_Knowledge_Base/02_ARCHITECTURE_DECISIONS/ADR-0.31.1-moodle-learning-plans.md": "0e35e879445fd052c63185c3a3b1d88680e1b63cd13fb5625c2e35afd112d3ad",
     "05_AI_Knowledge_Base/02_ARCHITECTURE_DECISIONS/ADR-0.31.8-study-plan-progress.md": "853eccac5ec0f761a3ae006ca80f9ec5769f850fff9c101d44ef153b7e8b45b4",
@@ -591,6 +594,7 @@
     "classes/local/implementation_board_query.php": "c2c17fe5614b510a64e2404ab0dfdf0fb0de814d1b5a5df7ddea9d902e70f84c",
     "classes/local/implementation_curator_role.php": "ba8094c2d42b9fb196f5ed37bd5e653d62946fbf061cabd497291dee65e6bac0",
     "classes/local/implementation_deadline_notifier.php": "61750c4a33909e82fb09b6b102e3839c7c2cf98a54e53e477f2d6f11ecb42cd0",
+    "classes/local/implementation_entry_service.php": "41a33f4bcc3a0bf01814c7ca2712666c4b604fa44db6a98b12c034f1fabe933c",
     "classes/local/implementation_evidence.php": "96aea02d4463919d0889470ff1d8318798d0daf0a2d74ec7587bce1c8d14d9da",
     "classes/local/implementation_kanban.php": "68a63bfb2387ad6c4d8c5fa725251e2634c0b99787e38b7fd57adae2907abbb8",
     "classes/local/implementation_packages.php": "9d4c477833289823cac972a6110643c624db180b4fdb34c40634612bea5d2496",
@@ -772,7 +776,7 @@
     "gamification.php": "090553fba8bb7bc87612c6d682b1ba9520edc2297e351f1fe5f706ab1274fef7",
     "gap_learning_plan.php": "330aa81e23e30d50509210443ba13a4d0060671e56265336b2bd709628d30ed5",
     "health.php": "4e0720bc3b74dd7c527032a7dd409f91725c2f834835001aaf6d4360e9700cd4",
-    "implementation.php": "35e39cf7f3c9c5b793ed84207f75cde76137edee0a38eba04b18c84281d6e4f0",
+    "implementation.php": "7730c4856aabcd8936936afaacacef68f54206493266fbbf1e66ecf5843b0530",
     "implementation_actions.php": "39f305a8086fbd7ca14fe68d32efb99dc945ee6ca4c3f976db0b349899690cb5",
     "implementation_analytics.php": "73a497e04089010056ac714f4909f6ece99013addcc1d0b2e27423265f29a2bb",
     "implementation_assessment.php": "82a76207535f6009b2eb9761df38dd3c2b0b2e431f9eec1820697fc47df13987",
@@ -800,8 +804,8 @@
     "json/KBA_BMS_TOOLS_v1.0.json": "a7511d2b30be69142d429c50e24c29f42c7e062a0eec32f9f4d7e41446c8d6c4",
     "json_export.php": "0326c2603d9ff8caa933d578a5bf8078bb6805b797b8adeef92d11e90a370b2c",
     "kbaconnect.php": "40c3ddb80eddb96d0874d82ca80a7142571859f0857e3f76dbe49151f1a444c5",
-    "lang/en/local_kbacorporate.php": "c49c6b686c74f42781c6eb135ddee686c9d97099386c550ef83ca04a4a9b97dc",
-    "lang/ru/local_kbacorporate.php": "350e80b0495d3e69e73932508e999cf15f371fd562212beedac61d8824c05225",
+    "lang/en/local_kbacorporate.php": "d9165193a4899d93a4278b42a6cbafb7fe29633d3ffb9cca0e8d1c3384bcc98a",
+    "lang/ru/local_kbacorporate.php": "ae524bc01442dd0d81baff152f135a0e5c57300d35a9250fd7212381ccd6f032",
     "lib.php": "304eb12d35f5dc81c86ee8aaf1e3cd94e8fca991603da1323e00e7a1c6ee761b",
     "license_edit.php": "f7d0832517cbc5621537dd58d7706d68a121949fe98e401eceab9a766fc47429",
     "license_users.php": "d7356960c3a057664725a3e1659f614c7a8441e2291fe005405b3d2d3dc0d926",
@@ -856,6 +860,7 @@
     "tests/implementation_curator_company_scope_test.php": "35b410b6015efc0c6e20870e4638bdbb6acc7447325d2bd424538db189379db1",
     "tests/implementation_curator_paging_test.php": "03f29ee7edce3fe5a9d6e7fc3342c2d739fa18361ed81f6e3f93655619598e8b",
     "tests/implementation_curator_role_test.php": "95e45f338fa71ea62e46467880fbfbb8a014850ab221f5008486cff3d4fb0d52",
+    "tests/implementation_entry_service_test.php": "63e54887021ec854b0e808103813003024b9406aa514501508571272c4826a06",
     "tests/implementation_evidence_test.php": "978505f830a27cbfe5cd090587da3f4177c0d95a3fd1eed1028ccb43dd7fb8cf",
     "tests/implementation_kanban_test.php": "a93a380aa37905f2fc4863f43b20d88ad964e2e5ae358f82ce39b12f959e10a1",
     "tests/implementation_program_result_projection_test.php": "31f5e46fb543f19e2576ae501c5c271e9474beb745ecdd235c72740b5acfb36f",
@@ -880,5 +885,9 @@
     "version.php": "165bbcf6953d38a0ba716f10969fdcb0d0f57a3e2f6ef095994df71b4e69f342",
     "versioninfo.php": "45681bc378ec21604d1325957fa347fcd97409a067f40e6707bc3dabe5f0a0b4",
     "webinars.php": "4a0cb5ab40e577f904d6fd8838e59d69d8a56e2b96e353684ce3ce24f0bef7eb"
-  }
+  },
+  "added_paths": [
+    "classes/local/implementation_entry_service.php",
+    "tests/implementation_entry_service_test.php"
+  ]
 }
