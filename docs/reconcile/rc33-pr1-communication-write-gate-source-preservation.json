@@ -1,6 +1,6 @@
 {
  "scope": "exact intentional source updates; not runtime, concurrency or release acceptance",
- "base_sha": "85ed6c21f757eaa933784757624d3d2d77de671f (main 85ed6c2: R5b #175, FIN-W2 #186, BDO-2 #210, CI #214; no PR-1 file changed; previously main b78ad00, BDO-1 #206 tools only; main cfc4cf6, terminology #187, and main 79186e6 CI-only #188, main 74e00c4 R5a #172 and 0884643; R3 #169/#180 first merged at 48968103f7ec4b089a04ec6082b0b6f5510555e2; PR-1 first written on 62fdc4934b8b8a87fb8c7f21a52c56b64229e836)",
+ "base_sha": "30525e6e15e7efcf8b520478e73f8c4f36a051c2 (main 30525e6: #183, #200, #207, #209, #219; no PR-1 file changed; previously main 85ed6c2, R5b #175, FIN-W2 #186, BDO-2 #210, CI #214; main b78ad00, BDO-1 #206 tools only; main cfc4cf6, terminology #187, and main 79186e6 CI-only #188, main 74e00c4 R5a #172 and 0884643; R3 #169/#180 first merged at 48968103f7ec4b089a04ec6082b0b6f5510555e2; PR-1 first written on 62fdc4934b8b8a87fb8c7f21a52c56b64229e836)",
  "normalization": "CRLF to LF only",
  "previous_evidence": "docs/reconcile/terminology-cascade-std-source-preservation.json (main #187, lang only); communication_service chain from docs/reconcile/daily-reports-r3-source-preservation.json (PR-1 originally chained from docs/reconcile/topbar-notification-bell-source-preservation.json)",
  "decision": "docs/reconcile/RC33_PR1_COMMUNICATION_WRITE_GATE.md (owner D3 2026-11-24, PR #88 / issue #75; split approved 2026-11-24)",
