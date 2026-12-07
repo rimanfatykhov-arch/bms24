@@ -1,0 +1,19 @@
+{
+  "fixture_id": "N33_impossible_date",
+  "fixture_version": "0.1.1",
+  "description": "as_of has RFC 3339 shape but is not a calendar date (2026-02-30): a diagnostic, not a traceback.",
+  "expect": {
+    "valid": false,
+    "violations": [
+      "SCHEMA_FORMAT"
+    ]
+  },
+  "base": "P01_hybrid_ab",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/as_of",
+      "value": "2026-02-30T00:00:00Z"
+    }
+  ]
+}
