@@ -2,7 +2,7 @@
 
 Status: implementation candidate, **acceptance HOLD**. The remaining gates are Moodle PHPUnit on MariaDB/Percona,
 a real upgrade, the localhost fake adapter, synthetic HTTP and parallel races (PR-3). Executor: Claude.
-Base: PR-1 `feature/communication-write-gate` 34efbb55e8305e7944bca4ee91fba979298dfe53 (#178, with `main` 85ed6c2). Plugin 2026112400 →
+Base: PR-1 `feature/communication-write-gate` c935cd789b821bb364836975470767f01fa72c35 (#178, with `main` 30525e6). Plugin 2026112400 →
 **2026112500**, release 1.1.0-rc29. Decision: owner D1–D4 of 24.11.2026 (all «А»), ADR-0012.
 
 ## Change
