@@ -157,6 +157,8 @@ def check(root=ROOT):
     # (817 -> 819) and three modified ones. See docs/reconcile/IMPLEMENTATION_ENTRY_EMPTY_STATE.md.
     reviewed_followup['docs/reconcile/corporate-api126-source.json'] = 'ec757bf6581e391ed846985da8a900a8da8512609d6b1320983dfb273556c206'
     reviewed_followup['tools/check_corporate_api126.py'] = '890de10ce9089fb0231cae40f502bdca81dd0457e224d832938fadec03bdabae'
+    # Employee profile field authorization. See docs/reconcile/EMPLOYEE_PROFILE_FIELD_AUTHORIZATION.md.
+    reviewed_followup['local/kbacompany/classes/local/employee_service.php'] = 'd9fda66568656b8341bfbb607004ec91f0cc5839c9bbc39374fb8084ff8fc20b'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():

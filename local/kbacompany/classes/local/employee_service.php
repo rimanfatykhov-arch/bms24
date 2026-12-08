@@ -454,8 +454,12 @@ class employee_service {
         if ($phone !== '' && validate_email($phone)) {
             throw new \moodle_exception('bms_employee_invalid_phone', 'local_kbacompany');
         }
-        if (empty($CFG->allowaccountssameemail) &&
-                $email !== \core_text::strtolower((string)$user->email)) {
+        $emailchanged = $email !== \core_text::strtolower((string)$user->email);
+        // Account contact fields of another user are managed by the site administrator.
+        if ($emailchanged && $actorid !== $userid && !is_siteadmin($actorid)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'email');
+        }
+        if (empty($CFG->allowaccountssameemail) && $emailchanged) {
             $others = $DB->get_records('user', ['email' => $email, 'deleted' => 0], 'id ASC', 'id', 0, 2);
             foreach ($others as $other) {
                 if ((int)$other->id !== $userid) {
@@ -464,10 +468,18 @@ class employee_service {
             }
         }
         require_once($CFG->dirroot . '/user/lib.php');
-        user_update_user((object)[
-            'id' => $userid, 'firstname' => $firstname, 'lastname' => $lastname,
-            'email' => $email, 'phone1' => $phone,
-        ], false, true);
+        $updates = (object)[
+            'id' => $userid, 'firstname' => $firstname, 'lastname' => $lastname, 'phone1' => $phone,
+        ];
+        if ($emailchanged) { $updates->email = $email; }
+        user_update_user($updates, false, true);
+        if ($emailchanged) {
+            // Journal keeps actor, object and time only.
+            $DB->insert_record(access_role_service::AUDIT_TABLE, (object)[
+                'companyuuid' => $companyuuid, 'actorid' => $actorid, 'eventkind' => 'employee_email_changed',
+                'objectid' => $userid, 'details' => '', 'timecreated' => time(),
+            ]);
+        }
         $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
         $commanduuid = self::queue_employee_upsert($company, $companyuuid, $user);
         $companyexternal = integration_service::external_id(

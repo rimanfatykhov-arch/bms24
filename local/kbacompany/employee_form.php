@@ -50,9 +50,11 @@ if ($post) {
             // Known domain validation messages only; SQL/debug text is not rendered as form feedback.
             $allowed = ['ecu_stale', 'ecu_busy', 'ecu_account_unavailable', 'ecu_check_form', 'ecu_confirm_required',
                 'bms_employee_invalid_email', 'bms_employee_invalid_phone', 'bms_employee_name_required', 'bms_employee_email_in_use'];
-            if (!in_array($e->errorcode, $allowed, true)) { throw $e; }
+            $emaildenied = $e->errorcode === 'nopermissions' && $e->a === 'email';
+            if (!$emaildenied && !in_array($e->errorcode, $allowed, true)) { throw $e; }
             $field = in_array($e->errorcode, ['ecu_account_unavailable', 'bms_employee_email_in_use', 'bms_employee_invalid_email'], true) ? 'email' : '_domain';
-            $errors[$field] = ui::tr($e->errorcode);
+            if ($emaildenied) { $errors['email'] = get_string('nopermissions', 'error', 'email'); }
+            else { $errors[$field] = ui::tr($e->errorcode); }
         }
         if ($destination !== null) { redirect(ui::url($uuid, 'employee_view', $destination),
             ui::tr($operation === 'close' ? 'ecu_closed' : (!empty($saved['existing']) ? 'ecu_already_member' : 'ecu_saved')),
