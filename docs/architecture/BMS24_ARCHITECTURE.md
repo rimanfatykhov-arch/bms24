@@ -1,6 +1,8 @@
 # BMS24: общая архитектура
 
 > **Перенесено 08.12.2026** из [PR #117](https://github.com/rimanfatykhov-arch/bms24/pull/117), head `d22d7b8ef496abb6343a22ff9fa205f434ba2d76`. Текст ниже не изменялся; сведения о PR, версиях и очереди — на дату написания.
+>
+> Это снимок на 14.11.2026. SaaS-топология ниже — предложение. Решение владельца OD-1 (ACCEPTED) — гибрид: действующий общий Moodle сохраняется; см. [ADR-SAAS-002](../adr/ADR-SAAS-002-hybrid-cloud-isolation-PROPOSED.md) (PROPOSED) и [аудит CLOUD-0](../cloud/CLOUD-0_SAAS_ARCHITECTURE_AUDIT.md).
 
 Дата: 14.11.2026. Консолидированное описание существующих границ и целевых предложений.
 [План и статусы решений](../ROADMAP.md) · [MVP](../product/SAAS_MVP.md) · [предлагаемый ADR изоляции](../adr/ADR-SAAS-001-tenant-isolation-PROPOSED.md).
