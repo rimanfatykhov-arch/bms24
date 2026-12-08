@@ -122,3 +122,11 @@ projection observed in tested native two-tenant/revocation cases; HTTP/browser/d
 stack NOT RUN. See [PR68 acceptance](reconcile/PR68_ACCEPTANCE.md) and evidence.
 RC30 HOLD with15 remaining failures. Next bounded priority: Word export/locale tests.
 No production/staging access, deployment or PR merge.
+
+## Документы, перенесённые из старых PR (08.12.2026)
+
+Это сохранение истории и принятых решений, а не новый действующий план и не доказательство реализации.
+
+- [План до SaaS, снимок 23.11](ROADMAP.md), [архитектура](architecture/BMS24_ARCHITECTURE.md), [SaaS MVP](product/SAAS_MVP.md), [ADR-SAAS-001](adr/ADR-SAAS-001-tenant-isolation-PROPOSED.md) — из #95 и #117.
+- [ADR-0008](adr/ADR-0008-communication-center-canonical-history-PROPOSED.md) (PROPOSED), [аудит](communication/COMMUNICATION_CENTER_AUDIT.md) и [план](communication/COMMUNICATION_CENTER_PLAN.md) Коммуникационного центра — из #111.
+- [ADR-0009](adr/ADR-0009-daily-employee-reports.md) о ежедневных отчётах, [проект](daily-reports/DAILY_REPORTS_DESIGN.md) — из закрытого #115.
