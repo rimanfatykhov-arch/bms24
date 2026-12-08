@@ -124,10 +124,10 @@ if ($audit->status !== \local_kbacorporate\local\implementation_audits::STATUS_C
 $metrics = \local_kbacorporate\local\implementation_audits::calculate_metrics($id); echo html_writer::start_div('kbacorp-summary-grid');
 echo html_writer::div(html_writer::tag('strong', $metrics->indexvalue === null ? '—' : format_float($metrics->indexvalue, 1)) . html_writer::span(get_string('bmsindex', 'local_kbacorporate')), 'kbacorp-summary-card kbacorp-tone-violet');
 echo html_writer::div(html_writer::tag('strong', format_float($metrics->coverage, 1) . '%') . html_writer::span(
-    get_string($audit->indexmethod === \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE
+    get_string(\local_kbacorporate\local\implementation_audits::is_area_average((string)$audit->indexmethod)
         ? 'bmsassessmentcoverage' : 'bmsevidencecoverage', 'local_kbacorporate')),
     'kbacorp-summary-card kbacorp-tone-blue'); echo html_writer::end_div();
-if ($audit->indexmethod === \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE) {
+if (\local_kbacorporate\local\implementation_audits::is_area_average((string)$audit->indexmethod)) {
     echo $OUTPUT->heading(get_string('bmsareasummary', 'local_kbacorporate'), 3);
     $sectiontable = new html_table();
     $sectiontable->attributes['class'] = 'generaltable kbacorp-report';

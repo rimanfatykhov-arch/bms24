@@ -11,7 +11,7 @@ use local_kbacorporate\local\point_a_template;
 
 /** Tests for the bundled Point A implementation-audit template. */
 final class implementation_audits_test extends \advanced_testcase {
-    public function test_point_a_installs_15_areas_and_137_criteria_once(): void {
+    public function test_point_a_installs_15_areas_and_136_criteria_once(): void {
         global $DB;
         $this->resetAfterTest();
         $companyid = $this->create_company();
@@ -21,9 +21,10 @@ final class implementation_audits_test extends \advanced_testcase {
         $tool = $DB->get_record('local_kbacorp_bms_tool', ['id' => $toolid], '*', MUST_EXIST);
         $this->assertSame(9, (int)$tool->scalemax);
         $this->assertSame(7, (int)$tool->attentionthreshold);
-        $this->assertSame(implementation_audits::INDEX_AREA_AVERAGE, $tool->indexmethod);
+        $this->assertSame(implementation_audits::INDEX_AREA_AVERAGE_CORE, $tool->indexmethod);
+        $this->assertSame('v1.1', $tool->sourceversion);
         $criteria = implementation_audits::get_criteria($toolid);
-        $this->assertCount(137, $criteria);
+        $this->assertCount(136, $criteria);
         $this->assertCount(15, array_unique(array_column($criteria, 'sectioncode')));
         $this->assertSame([7], array_values(array_unique(array_map(static function($criterion) {
             return (int)$criterion->targetscore;
@@ -71,8 +72,8 @@ final class implementation_audits_test extends \advanced_testcase {
         foreach ($rows as $row) { $byid[(int)$row->id] = $row; }
         $this->assertArrayHasKey($toolid, $byid);
         $this->assertArrayNotHasKey($othertool, $byid);
-        $this->assertSame(137, (int)$byid[$toolid]->criteriacount);
-        $this->assertSame(137, (int)$byid[$toolid]->activecriteriacount);
+        $this->assertSame(136, (int)$byid[$toolid]->criteriacount);
+        $this->assertSame(136, (int)$byid[$toolid]->activecriteriacount);
         $this->assertSame(0, (int)$byid[$toolid]->auditcount);
 
         implementation_audits::create_audit((object)[
@@ -339,9 +340,20 @@ final class implementation_audits_test extends \advanced_testcase {
             $DB->set_field('local_kbacorp_impl_item', 'evidencestatus', $status, ['id' => $item->id]);
         }
 
+        // BMS Index 100 v0.3: the owner contour (section 0) is reported separately and stays outside the index.
         $metrics = implementation_audits::calculate_metrics($auditid);
-        $this->assertSame(50.0, $metrics->indexvalue);
+        $this->assertSame(100.0, $metrics->indexvalue);
         $this->assertSame(100.0, $metrics->coverage);
+        $sections = array_column(implementation_audits::calculate_sections($auditid), 'average', 'code');
+        $this->assertSame(0.0, (float)$sections['0']);
+
+        // Audits created with the legacy area average keep counting every area, section 0 included.
+        $DB->set_field('local_kbacorp_impl_audit', 'indexmethod', implementation_audits::INDEX_AREA_AVERAGE,
+            ['id' => $auditid]);
+        $legacy = implementation_audits::calculate_metrics($auditid);
+        $this->assertSame(50.0, $legacy->indexvalue);
+        $DB->set_field('local_kbacorp_impl_audit', 'indexmethod', implementation_audits::INDEX_AREA_AVERAGE_CORE,
+            ['id' => $auditid]);
         implementation_audits::confirm_audit($auditid, 2);
         $this->assertSame(implementation_audits::STATUS_CONFIRMED,
             $DB->get_field('local_kbacorp_impl_audit', 'status', ['id' => $auditid]));

@@ -18,7 +18,7 @@ class point_a_template {
                 'companyid' => $companyid, 'code' => self::TEMPLATE_CODE])) {
             throw new \moodle_exception('pointatemplatecodeexists', 'local_kbacorporate');
         }
-        $path = __DIR__ . '/../../templates/bms_point_a_v0.json';
+        $path = __DIR__ . '/../../templates/bms_point_a_v1_1.json';
         $template = json_decode(file_get_contents($path));
         if (!$template || empty($template->sections)) {
             throw new \moodle_exception('pointatemplateinvalid', 'local_kbacorporate');

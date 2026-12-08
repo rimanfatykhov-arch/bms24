@@ -98,8 +98,10 @@ foreach ([
     [get_string('bmsscalemax', 'local_kbacorporate'), '0–' . (int)$tool->scalemax],
     [get_string('bmsattentionthreshold', 'local_kbacorporate'), (string)(int)$tool->attentionthreshold],
     [get_string('bmsindexmethod', 'local_kbacorporate'), get_string(
-        $tool->indexmethod === \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE ?
-            'bmsindexmethodareaaverage' : 'bmsindexmethodweighted', 'local_kbacorporate')],
+        $tool->indexmethod === \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE_CORE ?
+            'bmsindexmethodareaaveragecore' : ($tool->indexmethod ===
+            \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE ?
+            'bmsindexmethodareaaverage' : 'bmsindexmethodweighted'), 'local_kbacorporate')],
 ] as [$label, $value]) {
     echo html_writer::div(html_writer::span($label) . html_writer::tag('strong', $value),
         'kbacorp-bms-tool-setting');

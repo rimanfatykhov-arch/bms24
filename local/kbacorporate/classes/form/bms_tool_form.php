@@ -41,6 +41,8 @@ class bms_tool_form extends \moodleform {
                 get_string('bmsindexmethodweighted', 'local_kbacorporate'),
             \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE =>
                 get_string('bmsindexmethodareaaverage', 'local_kbacorporate'),
+            \local_kbacorporate\local\implementation_audits::INDEX_AREA_AVERAGE_CORE =>
+                get_string('bmsindexmethodareaaveragecore', 'local_kbacorporate'),
         ]);
         $mform->addElement('textarea', 'description', get_string('description'), ['rows' => 5, 'cols' => 70]);
         $mform->setType('description', PARAM_TEXT);

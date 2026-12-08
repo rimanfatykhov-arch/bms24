@@ -17,6 +17,10 @@ class implementation_audits {
     public const EVIDENCE_NOT_APPLICABLE = 'notapplicable';
     public const INDEX_WEIGHTED_VERIFIED = 'weighted_verified';
     public const INDEX_AREA_AVERAGE = 'area_average';
+    /** Area average over the BMS core disciplines; context sections stay outside the index (BMS-IDX-MTH-001 v0.3). */
+    public const INDEX_AREA_AVERAGE_CORE = 'area_average_core';
+    /** Section codes reported separately and excluded from INDEX_AREA_AVERAGE_CORE (owner contour). */
+    public const CONTEXT_SECTION_CODES = ['0'];
     public const VERSION_PUBLISHED = 'published';
     public const VERSION_ARCHIVED = 'archived';
     public const TASK_PLANNED = 'planned';
@@ -91,7 +95,8 @@ class implementation_audits {
         $areas = ['strategy', 'finance', 'marketing', 'operations', 'people', 'management'];
         $area = in_array((string)($data->area ?? ''), $areas, true) ? (string)$data->area : 'management';
         $indexmethod = (string)($data->indexmethod ?? self::INDEX_WEIGHTED_VERIFIED);
-        if (!in_array($indexmethod, [self::INDEX_WEIGHTED_VERIFIED, self::INDEX_AREA_AVERAGE], true)) {
+        if (!in_array($indexmethod, [self::INDEX_WEIGHTED_VERIFIED, self::INDEX_AREA_AVERAGE,
+                self::INDEX_AREA_AVERAGE_CORE], true)) {
             $indexmethod = self::INDEX_WEIGHTED_VERIFIED;
         }
         $record = (object)[
@@ -560,7 +565,7 @@ class implementation_audits {
         if ($status === self::EVIDENCE_NOT_APPLICABLE || $status === self::EVIDENCE_NEEDS_DATA) {
             $score = -1;
         } else if ($score >= 0 && $status === self::EVIDENCE_MISSING
-                && $audit->indexmethod === self::INDEX_AREA_AVERAGE) {
+                && self::is_area_average((string)$audit->indexmethod)) {
             $status = self::EVIDENCE_SUBMITTED;
         }
         if ($status === self::EVIDENCE_VERIFIED && trim((string)$data->evidenceurl) === '') {
@@ -584,8 +589,13 @@ class implementation_audits {
 
     public static function calculate_metrics(int $auditid): \stdClass {
         $audit = self::get_audit($auditid);
-        if ($audit->indexmethod === self::INDEX_AREA_AVERAGE) {
+        if (self::is_area_average((string)$audit->indexmethod)) {
             $sections = self::calculate_sections($auditid);
+            if ($audit->indexmethod === self::INDEX_AREA_AVERAGE_CORE) {
+                $sections = array_values(array_filter($sections, static function($section) {
+                    return !self::is_context_section((string)$section['code']);
+                }));
+            }
             $averages = array_values(array_filter(array_column($sections, 'average'), static function($value) {
                 return $value !== null;
             }));
@@ -614,6 +624,16 @@ class implementation_audits {
                 / ($verifiedweight * max(1, (int)$audit->scalemax)) * 100, 2) : null,
             'coverage' => $totalweight ? round($verifiedweight / $totalweight * 100, 2) : 0.0,
         ];
+    }
+
+    /** True for both area-average index methods. */
+    public static function is_area_average(string $indexmethod): bool {
+        return in_array($indexmethod, [self::INDEX_AREA_AVERAGE, self::INDEX_AREA_AVERAGE_CORE], true);
+    }
+
+    /** True when a section is a context section outside INDEX_AREA_AVERAGE_CORE. */
+    public static function is_context_section(string $sectioncode): bool {
+        return in_array($sectioncode, self::CONTEXT_SECTION_CODES, true);
     }
 
     /** Return Point A-style summaries, keeping every area equally weighted. */
@@ -670,13 +690,13 @@ class implementation_audits {
             return;
         }
         foreach (self::get_items($auditid) as $item) {
-            $complete = $audit->indexmethod === self::INDEX_AREA_AVERAGE
+            $complete = self::is_area_average((string)$audit->indexmethod)
                 ? ($item->evidencestatus === self::EVIDENCE_NOT_APPLICABLE
                     || ((int)$item->score >= 0 && !in_array($item->evidencestatus,
                         [self::EVIDENCE_MISSING, self::EVIDENCE_NEEDS_DATA], true)))
                 : ($item->evidencestatus === self::EVIDENCE_VERIFIED && (int)$item->score >= 0);
             if (!empty($item->required) && !$complete) {
-                throw new \moodle_exception($audit->indexmethod === self::INDEX_AREA_AVERAGE
+                throw new \moodle_exception(self::is_area_average((string)$audit->indexmethod)
                     ? 'bmsauditincomplete' : 'bmsauditrequirednotverified', 'local_kbacorporate');
             }
         }

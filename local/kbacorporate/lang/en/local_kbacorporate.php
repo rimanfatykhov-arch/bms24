@@ -1851,6 +1851,7 @@ $string['bmsattentionthreshold'] = 'Attention threshold';
 $string['bmsindexmethod'] = 'BMS Index calculation method';
 $string['bmsindexmethodweighted'] = 'Verified criteria weighted calculation';
 $string['bmsindexmethodareaaverage'] = 'Average across BMS areas';
+$string['bmsindexmethodareaaveragecore'] = 'Average across 14 BMS disciplines (owner contour reported separately)';
 $string['bmstoolcodeduplicate'] = 'A tool with this code already exists for this company.';
 $string['bmsthresholdinvalid'] = 'The attention threshold cannot exceed the maximum scale level.';
 $string['bmstoolcodefrozen'] = 'The tool code is locked because audits already exist. The name, description, and settings for future audits may still be changed.';

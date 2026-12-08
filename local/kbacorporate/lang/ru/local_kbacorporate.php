@@ -1850,6 +1850,7 @@ $string['bmsattentionthreshold'] = 'Порог зоны внимания';
 $string['bmsindexmethod'] = 'Метод расчёта BMS Index';
 $string['bmsindexmethodweighted'] = 'По подтверждённым критериям с учётом веса';
 $string['bmsindexmethodareaaverage'] = 'Среднее значение по областям BMS';
+$string['bmsindexmethodareaaveragecore'] = 'Среднее по 14 дисциплинам BMS (контур собственника — отдельно)';
 $string['bmstoolcodeduplicate'] = 'Инструмент с таким кодом уже существует в этой компании.';
 $string['bmsthresholdinvalid'] = 'Порог зоны внимания не может превышать максимальный уровень шкалы.';
 $string['bmstoolcodefrozen'] = 'Код инструмента зафиксирован, потому что по нему уже существуют аудиты. Название, описание и настройки будущих аудитов можно изменять.';
