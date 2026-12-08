@@ -153,6 +153,10 @@ def check(root=ROOT):
     # See docs/reconcile/daily-reports-r5b-source-preservation.json.
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8'
+    # Implementation entry empty state (supersedes closed #19): Corporate inventory gains two added files
+    # (817 -> 819) and three modified ones. See docs/reconcile/IMPLEMENTATION_ENTRY_EMPTY_STATE.md.
+    reviewed_followup['docs/reconcile/corporate-api126-source.json'] = 'ec757bf6581e391ed846985da8a900a8da8512609d6b1320983dfb273556c206'
+    reviewed_followup['tools/check_corporate_api126.py'] = '890de10ce9089fb0231cae40f502bdca81dd0457e224d832938fadec03bdabae'
     # Daily reports R5c (owner decision K4, 24.11.2026): append the reminder block after R5b and register the
     # 'dailyreport_reminder' notification kind. See docs/reconcile/daily-reports-r5c-source-preservation.json.
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
