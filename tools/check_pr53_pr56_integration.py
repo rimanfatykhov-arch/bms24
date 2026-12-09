@@ -157,6 +157,11 @@ def check(root=ROOT):
     # (817 -> 819) and three modified ones. See docs/reconcile/IMPLEMENTATION_ENTRY_EMPTY_STATE.md.
     reviewed_followup['docs/reconcile/corporate-api126-source.json'] = 'ec757bf6581e391ed846985da8a900a8da8512609d6b1320983dfb273556c206'
     reviewed_followup['tools/check_corporate_api126.py'] = '890de10ce9089fb0231cae40f502bdca81dd0457e224d832938fadec03bdabae'
+    # Daily reports R5c (owner decision K4, 24.11.2026): append the reminder block after R5b and register the
+    # 'dailyreport_reminder' notification kind. See docs/reconcile/daily-reports-r5c-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
+    reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
@@ -169,7 +174,7 @@ def check(root=ROOT):
         errors.append('one historical0902 release note was lost')
     upgrade=(root/'local/kbacompany/db/upgrade.php').read_text(encoding='utf-8')
     versions=[int(v) for v in re.findall(r'upgrade_plugin_savepoint\(true,\s*(\d+)',upgrade)]
-    if len(versions)!=487 or versions!=sorted(set(versions)) or versions[-5:]!=[2026111100,2026111600,2026111601,2026112301,2026112400]:
+    if len(versions)!=488 or versions!=sorted(set(versions)) or versions[-6:]!=[2026111100,2026111600,2026111601,2026112301,2026112400,2026112401]:
         errors.append('merged upgrade chronology/identity changed')
     driver=(root/'tools/tests/moodle_acceptance.php').read_text(encoding='utf-8')
     for ref in [plan['pr53_sha'],plan['pr56_sha']]:
