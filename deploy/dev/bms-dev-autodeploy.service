@@ -1,0 +1,16 @@
+[Unit]
+Description=BMS24 DEV pilot: deploy verified origin/main to the DEV stand (pull, no CI credentials)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=<dev-stand-user>
+Group=<dev-stand-group>
+EnvironmentFile=<owner-controlled env file>
+ExecStart=<install path>/bms-dev-autodeploy.sh
+# Exit 10 = HOLD (nothing changed), 20 = rolled back. Both are reported in the journal, not as unit failures.
+SuccessExitStatus=0 10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=<dev stand repo and state paths> <container runtime socket>
