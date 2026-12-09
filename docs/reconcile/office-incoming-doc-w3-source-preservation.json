@@ -1,0 +1,20 @@
+{
+ "scope": "exact intentional source updates; not runtime or release acceptance",
+ "base_sha": "79456ed (main with R5c #176 after R5b #175, FIN-W2 #186, the #187 terminology update and R5a #172)",
+ "normalization": "CRLF to LF only",
+ "previous_evidence": "docs/reconcile/daily-reports-r5c-source-preservation.json (R5c #176 block appended after R5b #175)",
+ "decision": "docs/office/DOC_W3_INCOMING_DECISIONS.md (owner decisions 27.11.2026, #196: DOC-W3 incoming register, BMS-12)",
+ "change": "Append the DOC-W3 incoming register block (112 officein_* keys and privacy:metadata:officeincoming) after the R5c #176 block (which follows R5b #175, FIN-W2 #186 and the #187 terminology file). Retain all preceding keys byte-for-byte. Schema step 2026112700 adds three tables; the register is behind local_kbacompany/office_incoming_enabled (default off).",
+ "files": [
+  {
+   "path": "local/kbacompany/lang/en/local_kbacompany.php",
+   "before_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97",
+   "after_sha256_lf": "513664e683e0d40c799c9ba11047267366426c01969dc10e1330bd89b4136149"
+  },
+  {
+   "path": "local/kbacompany/lang/ru/local_kbacompany.php",
+   "before_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4",
+   "after_sha256_lf": "437113a25efbd5f495eee56a9b2ac21fad4b2b0b007bc6c635163f63c26ca68a"
+  }
+ ]
+}
