@@ -1,20 +1,20 @@
 {
   "scope": "exact intentional source updates; not runtime or release acceptance",
-  "base_sha": "85ed6c21f757eaa933784757624d3d2d77de671f (main; NAV-DOC-FIN block after the daily reports R5b block)",
+  "base_sha": "79456ed4b1a5a5b1883f6bf5580d8577e9af8ce1 (main; NAV-DOC-FIN block after the daily reports R5c block; R5b stays the chain before R5c)",
   "normalization": "CRLF to LF only",
   "previous_evidence": "docs/reconcile/daily-reports-r5b-source-preservation.json",
   "decision": "OWN-20261202-NAV-DOC-FIN and OWN-20261202-FIN-ON (#205 comments 7335248565, 7335271940)",
-  "change": "Append the BMS nav blocks block (bmsworkspace_group_office, bmsworkspace_group_finance, officews_enabled_navhelp, financews_enabled_navhelp) after the R5b block. Retain all preceding keys and values.",
+  "change": "Append the BMS nav blocks block (bmsworkspace_group_office, bmsworkspace_group_finance, officews_enabled_navhelp, financews_enabled_navhelp) after the R5c block on main. Retain all preceding keys and values.",
   "files": [
     {
       "path": "local/kbacompany/lang/en/local_kbacompany.php",
-      "before_sha256_lf": "0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83",
-      "after_sha256_lf": "e6aed30d9bd4ee990f772c5bb166aa46dd9cc2604e7aef7ecc9e38f9edb0a009"
+      "before_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97",
+      "after_sha256_lf": "ff5b86e71e9b4220b4afb8f4b116ce1f697f4ea5c4d26e387c595f1e8fab535d"
     },
     {
       "path": "local/kbacompany/lang/ru/local_kbacompany.php",
-      "before_sha256_lf": "447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8",
-      "after_sha256_lf": "6227dbbfa8326ed6bc62d46b4a8edc076a259840d0d342c66387792e819916cc"
+      "before_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4",
+      "after_sha256_lf": "6ebf115a41d2531b6d8c150da5b9a63359ba1c56959388e3c9fda99fe31e803c"
     }
   ]
 }

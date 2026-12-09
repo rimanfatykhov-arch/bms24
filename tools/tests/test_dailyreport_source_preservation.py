@@ -99,6 +99,11 @@ NAVDF_BEFORE={lang:next(r['before_sha256_lf'] for r in _NAVDF['files'] if r['pat
 _R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
 R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+R5C_MARKER=b'\n// Daily reports R5c (2026-11-24): morning reminder about an unsent report, owner decision K4.\n'
+R5C_KEYS=[b'dailyreports_remind_task',b'dailyreports_remind_title',b'messageprovider:dailyreport_reminder']
+_R5C=json.loads((ROOT/'docs/reconcile/daily-reports-r5c-source-preservation.json').read_text(encoding='utf-8'))
+R5C_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5C['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+            for lang in ('en','ru')}
 _R2=json.loads((ROOT/'docs/reconcile/daily-reports-r2-source-preservation.json').read_text(encoding='utf-8'))
 R2_AFTER={lang:next(r['after_sha256_lf'] for r in _R2['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
           for lang in ('en','ru')}
@@ -216,12 +221,18 @@ class Preservation(unittest.TestCase):
                                                     if R5B_MARKER in finance:
                                                         # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
                                                         finance,r5b=finance.split(R5B_MARKER)
-                                                        if NAVDF_MARKER in r5b:
-                                                            # The nav blocks block follows R5b: everything up to its marker is the file as merged with R5b.
-                                                            r5b,navdf=r5b.split(NAVDF_MARKER)
-                                                            self.assertEqual(NAVDF_BEFORE[lang],hashlib.sha256(raw.split(NAVDF_MARKER)[0]+b'\n').hexdigest())
-                                                            self.assertEqual(NAVDF_KEYS,keys(navdf))
-                                                            self.assertFalse(set(NAVDF_KEYS)&set(keys(raw.split(NAVDF_MARKER)[0])))
+                                                        if R5C_MARKER in r5b:
+                                                            # The installed R5b file (after FIN-W2) is byte-identical up to the R5c marker.
+                                                            r5b,r5c=r5b.split(R5C_MARKER)
+                                                            if NAVDF_MARKER in r5c:
+                                                                # The nav blocks block follows R5c: everything up to its marker is the file as merged with R5c.
+                                                                r5c,navdf=r5c.split(NAVDF_MARKER)
+                                                                self.assertEqual(NAVDF_BEFORE[lang],hashlib.sha256(raw.split(NAVDF_MARKER)[0]+b'\n').hexdigest())
+                                                                self.assertEqual(NAVDF_KEYS,keys(navdf))
+                                                                self.assertFalse(set(NAVDF_KEYS)&set(keys(raw.split(NAVDF_MARKER)[0])))
+                                                            self.assertEqual(R5C_BEFORE[lang],hashlib.sha256(raw.split(R5C_MARKER)[0]+b'\n').hexdigest())
+                                                            self.assertEqual(R5C_KEYS,keys(r5c))
+                                                            self.assertFalse(set(R5C_KEYS)&set(keys(data.split(R5C_MARKER)[0])))
                                                         self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
                                                         self.assertEqual(R5B_KEYS,keys(r5b))
                                                         self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
