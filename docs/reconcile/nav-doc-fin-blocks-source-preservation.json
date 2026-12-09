@@ -1,0 +1,20 @@
+{
+  "scope": "exact intentional source updates; not runtime or release acceptance",
+  "base_sha": "79456ed4b1a5a5b1883f6bf5580d8577e9af8ce1 (main; NAV-DOC-FIN block after the daily reports R5c block; R5b stays the chain before R5c)",
+  "normalization": "CRLF to LF only",
+  "previous_evidence": "docs/reconcile/daily-reports-r5b-source-preservation.json",
+  "decision": "OWN-20261202-NAV-DOC-FIN and OWN-20261202-FIN-ON (#205 comments 7335248565, 7335271940)",
+  "change": "Append the BMS nav blocks block (bmsworkspace_group_office, bmsworkspace_group_finance, officews_enabled_navhelp, financews_enabled_navhelp) after the R5c block on main. Retain all preceding keys and values.",
+  "files": [
+    {
+      "path": "local/kbacompany/lang/en/local_kbacompany.php",
+      "before_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97",
+      "after_sha256_lf": "ff5b86e71e9b4220b4afb8f4b116ce1f697f4ea5c4d26e387c595f1e8fab535d"
+    },
+    {
+      "path": "local/kbacompany/lang/ru/local_kbacompany.php",
+      "before_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4",
+      "after_sha256_lf": "6ebf115a41d2531b6d8c150da5b9a63359ba1c56959388e3c9fda99fe31e803c"
+    }
+  ]
+}

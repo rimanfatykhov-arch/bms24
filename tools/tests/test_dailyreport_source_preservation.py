@@ -91,6 +91,11 @@ FINANCE_BEFORE={lang:next(r['before_sha256_lf'] for r in _FINANCE['files'] if r[
                 for lang in ('en','ru')}
 R5B_MARKER=b'\n// Daily reports R5b (2026-11-24): due states and "due by", owner decisions K3 and K5.\n'
 R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyreports_due_expected',b'dailyreports_due_missed',b'dailyreports_due_ontime',b'dailyreports_due_late',b'dailyreports_due_filter',b'dailyreports_due_all',b'dailyreports_due_counts',b'dailyreports_due_by',b'dailyreports_due_own_missed',b'dailyreports_due_own_notrequired']
+NAVDF_MARKER=b'\n// BMS nav blocks (OWN-20261202-NAV-DOC-FIN, 2026-12-02): separate Office and Finance blocks in the sidebar.\n'
+NAVDF_KEYS=[b'bmsworkspace_group_office',b'bmsworkspace_group_finance',b'officews_enabled_navhelp',b'financews_enabled_navhelp']
+_NAVDF=json.loads((ROOT/'docs/reconcile/nav-doc-fin-blocks-source-preservation.json').read_text(encoding='utf-8'))
+NAVDF_BEFORE={lang:next(r['before_sha256_lf'] for r in _NAVDF['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+              for lang in ('en','ru')}
 _R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
 R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
@@ -219,6 +224,12 @@ class Preservation(unittest.TestCase):
                                                         if R5C_MARKER in r5b:
                                                             # The installed R5b file (after FIN-W2) is byte-identical up to the R5c marker.
                                                             r5b,r5c=r5b.split(R5C_MARKER)
+                                                            if NAVDF_MARKER in r5c:
+                                                                # The nav blocks block follows R5c: everything up to its marker is the file as merged with R5c.
+                                                                r5c,navdf=r5c.split(NAVDF_MARKER)
+                                                                self.assertEqual(NAVDF_BEFORE[lang],hashlib.sha256(raw.split(NAVDF_MARKER)[0]+b'\n').hexdigest())
+                                                                self.assertEqual(NAVDF_KEYS,keys(navdf))
+                                                                self.assertFalse(set(NAVDF_KEYS)&set(keys(raw.split(NAVDF_MARKER)[0])))
                                                             self.assertEqual(R5C_BEFORE[lang],hashlib.sha256(raw.split(R5C_MARKER)[0]+b'\n').hexdigest())
                                                             self.assertEqual(R5C_KEYS,keys(r5c))
                                                             self.assertFalse(set(R5C_KEYS)&set(keys(data.split(R5C_MARKER)[0])))
