@@ -162,6 +162,10 @@ def check(root=ROOT):
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
+    # Daily reports R6 (#75 RC34, 24.11.2026): append the team-list period and navigation block after R5c.
+    # See docs/reconcile/daily-reports-r6-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'bb6e5af87d7cb93f3057b31bdbcf38ef5e73bcccc400f2288c71d7fa337fba7e'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'fd9792a8c48c420ae0af7f8ab367c2ad8c5e70ba5ba5de4783c7632e3253a01e'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
