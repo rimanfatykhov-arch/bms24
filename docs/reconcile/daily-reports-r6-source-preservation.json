@@ -8,13 +8,13 @@
   "files": [
     {
       "path": "local/kbacompany/lang/en/local_kbacompany.php",
-      "before_sha256_lf": "4ed320b2148b5cdac8b9d8b05291730b075339f94a6d2425b8e214bfe3caba98",
-      "after_sha256_lf": "d069e78b9295bed7016edbfadb44f0bce6734e29e888bc359298db8f9c16ce89"
+      "before_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97",
+      "after_sha256_lf": "bb6e5af87d7cb93f3057b31bdbcf38ef5e73bcccc400f2288c71d7fa337fba7e"
     },
     {
       "path": "local/kbacompany/lang/ru/local_kbacompany.php",
-      "before_sha256_lf": "66791413c6c14177d761cdce9ce340d4238d711e3a171aabaf49b25238ed2922",
-      "after_sha256_lf": "a96186fc1080bb4e60ccddbfe1852cc7545820b84c388e24a320a8285e1fcb31"
+      "before_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4",
+      "after_sha256_lf": "fd9792a8c48c420ae0af7f8ab367c2ad8c5e70ba5ba5de4783c7632e3253a01e"
     }
   ]
 }

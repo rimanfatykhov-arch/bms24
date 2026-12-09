@@ -188,8 +188,9 @@ final class daily_report_team_service {
                 'reportuuid' => $sent ? (string)$report->uuid : '',
                 'submittedat' => $submittedat,
                 // With the calendar on, lateness is judged by the deadline (K3), otherwise by the report day (R1).
-                'late' => in_array($duestate, ['ontime', 'late'], true) ? $duestate === 'late' :
-                    $submittedat > 0 && strcmp(business_date_service::day($submittedat), $rowday) > 0,
+                'late' => $duestate === 'neutral'
+                    ? $submittedat > 0 && strcmp(business_date_service::day($submittedat), $rowday) > 0
+                    : $duestate === 'late',
                 'reviewerid' => $sent ? (int)$report->reviewerid : 0,
                 'reviewersource' => $sent ? (string)$report->reviewersource : '',
                 'rating' => $state === 'accepted' ? ($ratings[(string)$report->currentversionuuid] ?? '') : '',

@@ -139,21 +139,33 @@ def check(root=ROOT):
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = '870b471dba39c867b5b13f8b04f55fb82f67ce484ea44cf929b5b9c4f93dae92'
     # Daily reports R5a (owner decisions K1-K6, 24.11.2026): append the reporting calendar block after the DOC-W2 Office block (main).
     # See docs/reconcile/daily-reports-r5a-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '37047b1f5dc9d06b7f37c0c4b5e5adcf104245a19de100dec400e67535ed4f14'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '1530583466fd865e18c39a5a67feeccfc1d0a854c09c1f57f58e72ebf23fa8d9'
-    # Daily reports R5b (owner decisions K3, K5, 24.11.2026): append the due-state block after R5a.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '62af4834f4441502e5ebc4b535b508d3369f46b35f61aca9a2f6edf8e77e76e6'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '02c53ab3bafd6aa9fab2c2f8fd4475456a32cb2d96f17b7d9c7fc01179bc730f'
+    # Terminology BMS-STD-TER-001 (#187, owner approval 2026-11-25): exact in-place RU/EN value replacements, same keys.
+    # See docs/reconcile/terminology-cascade-std-source-preservation.json (line-by-line before/after).
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'e0d49c73c41b137f6d6927eda8afc128c30a0b30ac5917c24a443f201ca9bf47'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '07df4610a4549fe8a08b92107cdefb480796e15fe40ee371a4e36c2286cfa0e4'
+    # FIN-W2 Finance workspace (owner task 2026-11-24): financews_* RU/EN block after the terminology update (#187); read-only, default off.
+    # See docs/finance/FIN_W2_FINANCE_WORKSPACE.md.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '2d98947bc7704184d2a31887380d087f6266449f9ef3c8d813b6234096ad804e'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6b60dd6f8a4b278fe9027d05790304ba708e7addbd3ea8a35ce403910b6cda19'
+    # Daily reports R5b (owner decisions K3, K5, 24.11.2026): append the due-state block after FIN-W2 (#186 over #187).
     # See docs/reconcile/daily-reports-r5b-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'cd1c8d0f9dbfd8abb87d23c48ab266a28983c320829ecbf46fe0ef36a3afb56c'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '0d1f747918c95bb3a5eede5b58e5b2846cbf15b645045b93523d05570a408b70'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8'
+    # Implementation entry empty state (supersedes closed #19): Corporate inventory gains two added files
+    # (817 -> 819) and three modified ones. See docs/reconcile/IMPLEMENTATION_ENTRY_EMPTY_STATE.md.
+    reviewed_followup['docs/reconcile/corporate-api126-source.json'] = 'ec757bf6581e391ed846985da8a900a8da8512609d6b1320983dfb273556c206'
+    reviewed_followup['tools/check_corporate_api126.py'] = '890de10ce9089fb0231cae40f502bdca81dd0457e224d832938fadec03bdabae'
     # Daily reports R5c (owner decision K4, 24.11.2026): append the reminder block after R5b and register the
     # 'dailyreport_reminder' notification kind. See docs/reconcile/daily-reports-r5c-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '4ed320b2148b5cdac8b9d8b05291730b075339f94a6d2425b8e214bfe3caba98'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '66791413c6c14177d761cdce9ce340d4238d711e3a171aabaf49b25238ed2922'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
     # Daily reports R6 (#75 RC34, 24.11.2026): append the team-list period and navigation block after R5c.
     # See docs/reconcile/daily-reports-r6-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'd069e78b9295bed7016edbfadb44f0bce6734e29e888bc359298db8f9c16ce89'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'a96186fc1080bb4e60ccddbfe1852cc7545820b84c388e24a320a8285e1fcb31'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'bb6e5af87d7cb93f3057b31bdbcf38ef5e73bcccc400f2288c71d7fa337fba7e'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'fd9792a8c48c420ae0af7f8ab367c2ad8c5e70ba5ba5de4783c7632e3253a01e'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():

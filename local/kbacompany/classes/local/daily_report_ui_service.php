@@ -238,11 +238,11 @@ final class daily_report_ui_service {
 
     /** One frozen version: employee text, linked tasks as they were at submission, live link only if allowed now. */
     public static function version(string $uuid, int $actor, \stdClass $version, array $links, ?string $reviewer,
-            bool $late, array $reviews = [], array $copies = []): string {
+            bool $late, array $reviews = [], array $copies = [], bool $scheduled = false): string {
         $meta = [self::str('version', (int)$version->versionno),
             self::str('submittedat', userdate((int)$version->submittedat))];
         if ($late) {
-            $meta[] = self::str('late');
+            $meta[] = self::str($scheduled ? 'due_late' : 'late');
         }
         $selfreview = (string)$version->reviewersource === 'self_top';
         $meta[] = self::str('reviewer') . ': ' . ($reviewer !== null && $reviewer !== '' ? $reviewer : self::str('reviewer_none')) .
@@ -507,13 +507,17 @@ final class daily_report_ui_service {
                 $user = $row['reviewerid'] > 0 ? \core_user::get_user($row['reviewerid']) : null;
                 $reviewer = $user ? s(fullname($user)) : s(self::str('queue_unassigned'));
             }
+            $submitted = $row['submittedat'] ? s(userdate($row['submittedat'])) : '—';
+            if ($row['submittedat'] && $due === 'neutral' && $row['late']) {
+                $submitted .= ' · ' . s(self::str('late'));
+            }
             $table->data[] = array_merge($period ? [s(userdate((new \DateTimeImmutable($row['day'],
                     \core_date::get_user_timezone_object()))->getTimestamp(), get_string('strftimedateshort', 'langconfig')))] : [], [
                 html_writer::span(s($row['name']), '', ['data-dailyreport-team-user' => (int)$row['userid'],
                     'data-dailyreport-team-state' => $row['state'], 'data-dailyreport-team-due' => $due]),
                 s($row['unit'] !== '' ? ($team['units'][$row['unit']] ?? '—') : self::str('team_unit_none')),
                 $state,
-                $row['submittedat'] ? s(userdate($row['submittedat'])) . ($row['late'] ? ' · ' . s(self::str('late')) : '') : '—',
+                $submitted,
                 $reviewer,
                 $row['reportuuid'] !== '' ? html_writer::link(self::url($uuid, self::team_params($team) +
                     ['report' => $row['reportuuid']]),

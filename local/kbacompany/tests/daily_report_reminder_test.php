@@ -83,6 +83,66 @@ final class daily_report_reminder_test extends \advanced_testcase {
             reminder::window($f['company'], $cal, 'Europe/Moscow', $this->local_time('2026-11-26 06:00')));
     }
 
+    /**
+     * Owner finding (#176, 30.11.2026): with a 00:15 deadline the window was cut to 00:00-00:15 Moscow time, while the
+     * registered task runs hourly at :20, so nobody was ever reminded. The window is now the hour before the deadline.
+     */
+    public function test_after_midnight_deadline_window_contains_a_registered_task_run(): void {
+        $f = $this->fixture();
+        $cal = calendar::settings($f['company']);
+        $cal = calendar::save_settings($f['company'], $f['admin'], true, '1111100', 15, (int)$cal->revision);
+        $this->assertSame(15, (int)$cal->deadlineminutes);
+        $deadline = $this->local_time('2026-11-25 00:15');
+        $start = $this->local_time('2026-11-24 23:15');
+        $this->assertSame($deadline, calendar::deadline($f['company'], self::DAY, 'Europe/Moscow'));
+        $this->assertNull(reminder::window($f['company'], $cal, 'Europe/Moscow', $start - 1));
+        foreach (['2026-11-24 23:15', '2026-11-24 23:20', '2026-11-25 00:00', '2026-11-25 00:14'] as $open) {
+            $this->assertSame([self::DAY, $deadline],
+                reminder::window($f['company'], $cal, 'Europe/Moscow', $this->local_time($open)), $open);
+        }
+        $this->assertNull(reminder::window($f['company'], $cal, 'Europe/Moscow', $deadline), 'deadline is exclusive');
+        $this->assertNull(reminder::window($f['company'], $cal, 'Europe/Moscow', $deadline + 60));
+        // A deadline exactly at midnight still gets its hour.
+        $cal = calendar::save_settings($f['company'], $f['admin'], true, '1111100', 0, (int)$cal->revision);
+        $this->assertSame([self::DAY, $this->local_time('2026-11-25 00:00')],
+            reminder::window($f['company'], $cal, 'Europe/Moscow', $this->local_time('2026-11-24 23:30')));
+        $this->assertNull(reminder::window($f['company'], $cal, 'Europe/Moscow', $this->local_time('2026-11-25 00:00')));
+        $cal = calendar::save_settings($f['company'], $f['admin'], true, '1111100', 15, (int)$cal->revision);
+
+        // The registered schedule (db/tasks.php, unchanged) has a run inside the window whatever the server time zone.
+        $task = \core\task\manager::get_scheduled_task('\\local_kbacompany\\task\\send_daily_report_reminders');
+        $this->assertNotEmpty($task);
+        foreach (['Europe/Moscow', 'UTC', 'Asia/Kolkata', 'America/St_Johns', 'Asia/Kathmandu'] as $server) {
+            $this->setTimezone($server, $server);
+            $run = $task->get_next_scheduled_time($start - 1);
+            $this->assertGreaterThanOrEqual($start, $run, $server);
+            $this->assertLessThan($deadline, $run, $server);
+            $this->assertSame([self::DAY, $deadline], reminder::window($f['company'], $cal, 'Europe/Moscow', $run), $server);
+        }
+
+        // Clean data: nothing at the deadline or after it, then one reminder per member at the run, none on a repeat.
+        $sink = $this->redirectMessages();
+        $this->assertSame(0, reminder::run_due($deadline)['sent']);
+        $this->assertSame(0, reminder::run_due($deadline + 300)['sent']);
+        $this->assertSame(0, $this->reminded((int)$f['peer']->id) + $this->reminded((int)$f['drafter']->id));
+        $this->setTimezone('Europe/Moscow', 'Europe/Moscow');
+        $run = $task->get_next_scheduled_time($start - 1);
+        $stats = reminder::run_due($run);
+        $this->assertSame(2, $stats['sent']);
+        $this->assertSame(0, $stats['failed']);
+        $this->assertSame(1, $this->reminded((int)$f['peer']->id));
+        $this->assertSame(1, $this->reminded((int)$f['drafter']->id));
+        $this->assertSame(0, $this->reminded((int)$f['employee']->id));
+        $this->assertSame(0, $this->reminded((int)$f['absent']->id));
+        $this->assertSame(0, $this->reminded($f['admin']));
+        $this->assertCount(2, $sink->get_messages());
+        $this->assertSame(0, reminder::run_due($run)['sent']);
+        $this->assertSame(0, reminder::run_due($deadline - 60)['sent']);
+        $this->assertSame(1, $this->reminded((int)$f['peer']->id));
+        $this->assertCount(2, $sink->get_messages());
+        $sink->close();
+    }
+
     public function test_one_reminder_only_to_members_without_a_sent_report(): void {
         $f = $this->fixture();
         $sink = $this->redirectMessages();
