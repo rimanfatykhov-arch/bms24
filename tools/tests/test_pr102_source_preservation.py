@@ -35,6 +35,7 @@ FOLLOWUPS = ['docs/reconcile/task-open-source-preservation.json',
              'docs/reconcile/terminology-cascade-std-source-preservation.json',
              'docs/reconcile/finance-workspace-fin-w2-source-preservation.json',
              'docs/reconcile/daily-reports-r5b-source-preservation.json',
+             'docs/reconcile/daily-reports-r5c-source-preservation.json',
              'docs/reconcile/office-incoming-doc-w3-source-preservation.json']
 
 

@@ -154,6 +154,8 @@ def validate_repo(root: Path) -> list[str]:
         problems.append("ADR-0010 reviewer/copy checkpoint missing or duplicated")
     if upgrade.count("if ($oldversion < 2026112400)") != 1 or upgrade.count("upgrade_plugin_savepoint(true, 2026112400") != 1:
         problems.append("R5a reporting calendar checkpoint missing or duplicated")
+    if upgrade.count("if ($oldversion < 2026112401)") != 1 or upgrade.count("upgrade_plugin_savepoint(true, 2026112401") != 1:
+        problems.append("R5c reminder registration checkpoint missing or duplicated")
     if upgrade.count("if ($oldversion < 2026112700)") != 1 or upgrade.count("upgrade_plugin_savepoint(true, 2026112700") != 1:
         problems.append("DOC-W3 incoming register checkpoint missing or duplicated")
     # Never allow local runtime state or credentials inside installable code.

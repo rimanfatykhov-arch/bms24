@@ -99,6 +99,11 @@ R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyrep
 _R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
 R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+R5C_MARKER=b'\n// Daily reports R5c (2026-11-24): morning reminder about an unsent report, owner decision K4.\n'
+R5C_KEYS=[b'dailyreports_remind_task',b'dailyreports_remind_title',b'messageprovider:dailyreport_reminder']
+_R5C=json.loads((ROOT/'docs/reconcile/daily-reports-r5c-source-preservation.json').read_text(encoding='utf-8'))
+R5C_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5C['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+            for lang in ('en','ru')}
 _R2=json.loads((ROOT/'docs/reconcile/daily-reports-r2-source-preservation.json').read_text(encoding='utf-8'))
 R2_AFTER={lang:next(r['after_sha256_lf'] for r in _R2['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
           for lang in ('en','ru')}
@@ -216,14 +221,20 @@ class Preservation(unittest.TestCase):
                                                     if R5B_MARKER in finance:
                                                         # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
                                                         finance,r5b=finance.split(R5B_MARKER)
-                                                        if OFFICEIN_MARKER in r5b:
-                                                            # DOC-W3 is appended after the R5b block: everything up to its marker is the file as merged with FIN-W2 and R5b.
-                                                            r5b,officein=r5b.split(OFFICEIN_MARKER)
-                                                            self.assertEqual(OFFICEIN_BEFORE[lang],hashlib.sha256(raw.split(OFFICEIN_MARKER)[0]).hexdigest())
-                                                            inkeys=keys(officein)
-                                                            self.assertEqual(112,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
-                                                            self.assertTrue(all(k.startswith((b'officein_',b'privacy:metadata:officeincoming')) for k in inkeys))
-                                                            self.assertFalse(set(inkeys)&set(keys(raw.split(OFFICEIN_MARKER)[0])))
+                                                        if R5C_MARKER in r5b:
+                                                            # The installed R5b file (after FIN-W2) is byte-identical up to the R5c marker.
+                                                            r5b,r5c=r5b.split(R5C_MARKER)
+                                                            self.assertEqual(R5C_BEFORE[lang],hashlib.sha256(raw.split(R5C_MARKER)[0]+b'\n').hexdigest())
+                                                            if OFFICEIN_MARKER in r5c:
+                                                                # DOC-W3 is appended after the R5c block: everything up to its marker is the file as merged with FIN-W2, R5b and R5c.
+                                                                r5c,officein=r5c.split(OFFICEIN_MARKER)
+                                                                self.assertEqual(OFFICEIN_BEFORE[lang],hashlib.sha256(raw.split(OFFICEIN_MARKER)[0]).hexdigest())
+                                                                inkeys=keys(officein)
+                                                                self.assertEqual(112,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
+                                                                self.assertTrue(all(k.startswith((b'officein_',b'privacy:metadata:officeincoming')) for k in inkeys))
+                                                                self.assertFalse(set(inkeys)&set(keys(raw.split(OFFICEIN_MARKER)[0])))
+                                                            self.assertEqual(R5C_KEYS,keys(r5c))
+                                                            self.assertFalse(set(R5C_KEYS)&set(keys(data.split(R5C_MARKER)[0])))
                                                         self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
                                                         self.assertEqual(R5B_KEYS,keys(r5b))
                                                         self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
