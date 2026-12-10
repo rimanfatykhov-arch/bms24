@@ -6278,6 +6278,11 @@ function xmldb_local_kbacompany_upgrade(int $oldversion): bool {
         upgrade_plugin_savepoint(true, 2026112400, 'local', 'kbacompany');
     }
 
+    if ($oldversion < 2026112401) {
+        // Daily reports R5c (owner decision K4): registers the send_daily_report_reminders task and the
+        // dailyreport_reminder message provider. No schema or data change.
+        upgrade_plugin_savepoint(true, 2026112401, 'local', 'kbacompany');
+    }
     // RC33 PR-2 (owner D1-D4, 24.11.2026): seven additive BMS-owned inbound tables for the disabled fake-provider MAX
     // slice (namespace, connection, group/sender bindings, receipts, holds, audit). Created from install.xml; existing
     // tables and rows are untouched, nothing is backfilled and the import stays disabled.

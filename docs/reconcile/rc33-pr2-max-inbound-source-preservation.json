@@ -8,18 +8,18 @@
  "files": [
   {
    "path": "local/kbacompany/classes/local/communication_service.php",
-   "before_sha256_lf": "610d395738b1f39c8daa5ca0f37ff729299521839caa2dbeba15a75584e3cc38",
-   "after_sha256_lf": "b002d918e9dcdb6ad39244e0bef04f74b8914d2e756b4766d4e78098235da64e"
+   "before_sha256_lf": "cefbe4a727ea29be908988739db76b265049a63bf3ba02236fb5437a11e24b89",
+   "after_sha256_lf": "815ec9cf56f0b34126e168e91c62280730709077b377b3fbc6f72da669d785d9"
   },
   {
    "path": "local/kbacompany/lang/en/local_kbacompany.php",
-   "before_sha256_lf": "0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83",
-   "after_sha256_lf": "6c738c574cd13054c794318176fa117b7a73aa323e919006e9a4c4215693310f"
+   "before_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97",
+   "after_sha256_lf": "6f1f8d24d943884199ce08a167f1e3443796b54038b384607edbd19d579693ae"
   },
   {
    "path": "local/kbacompany/lang/ru/local_kbacompany.php",
-   "before_sha256_lf": "447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8",
-   "after_sha256_lf": "eac278c1e3f0c0b9f59ef7484baab7db3f982549eb2ed53a1667c934b14e03a1"
+   "before_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4",
+   "after_sha256_lf": "f18dc8a6df706ffbbc88ab2fd72f3e565084b503eb1c0a3998883a1bbd7d99f1"
   }
  ]
 }
