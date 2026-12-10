@@ -8,7 +8,7 @@
  "files": [
   {
    "path": "local/kbacompany/classes/local/communication_service.php",
-   "before_sha256_lf": "610d395738b1f39c8daa5ca0f37ff729299521839caa2dbeba15a75584e3cc38",
+   "before_sha256_lf": "cefbe4a727ea29be908988739db76b265049a63bf3ba02236fb5437a11e24b89",
    "after_sha256_lf": "815ec9cf56f0b34126e168e91c62280730709077b377b3fbc6f72da669d785d9"
   },
   {
