@@ -43,6 +43,41 @@ D01/D02/D07/D08/D17/D18 run against offline fixtures and mocked HTTP. Live GitHu
 
 ## BDO-2 Scheduler dry-run
 
+### Карточка передачи работы
+
+Оператор может сохранить проверенную передачу в автономный HTML командой
+`python tools/dev_observer/handoff.py record.json handoff.html`.
+Это снимок на указанное время. Для обновления оператор сверяет источники и заново формирует файл.
+Реестр подтверждает постановку. Получение подтверждает адресный ACK исполнителя,
+а сдачу — отдельная квитанция результата. У каждого события должны совпадать идентификатор поручения и SHA.
+
+```json
+{
+  "title": "Подготовить карточку выпуска",
+  "handoff_id": "example-release-card",
+  "executor": "Автор выпуска",
+  "branch": "feature/example",
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "observed_at": "2026-12-11T00:00:00+03:00",
+  "assignment": {
+    "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "handoff_id": "example-release-card",
+    "label": "Постановка",
+    "url": "https://example.org/assignments/1"
+  },
+  "ack": null,
+  "result": null,
+  "prior_acceptance": null,
+  "next_action": "Автор подтверждает получение и готовит карточку.",
+  "owner_decision": "Ожидается после сверки карточки."
+}
+```
+
+Для предыдущей приёмки указываются `head`, `label` и `url`. При смене SHA этот результат
+перестаёт отображаться как подтверждённый. Генератор читает только переданную запись.
+
+### Запуск Scheduler
+
 Run manually from the repository root against local inputs:
 
 ```console
