@@ -94,6 +94,11 @@ R5B_KEYS=[b'dailyreports_due_neutral',b'dailyreports_due_notrequired',b'dailyrep
 _R5B=json.loads((ROOT/'docs/reconcile/daily-reports-r5b-source-preservation.json').read_text(encoding='utf-8'))
 R5B_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5B['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+R5C_MARKER=b'\n// Daily reports R5c (2026-11-24): morning reminder about an unsent report, owner decision K4.\n'
+R5C_KEYS=[b'dailyreports_remind_task',b'dailyreports_remind_title',b'messageprovider:dailyreport_reminder']
+_R5C=json.loads((ROOT/'docs/reconcile/daily-reports-r5c-source-preservation.json').read_text(encoding='utf-8'))
+R5C_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5C['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+            for lang in ('en','ru')}
 MX_MARKER=b'\n// RC33 MAX fake-provider inbound slice (2026-11-24): restricted import, registry and refusals.\n'
 MX_KEYS=[b'kbacompany:importinbound',b'inbound_unauthenticated',b'inbound_scope_denied',b'inbound_payload_invalid',
          b'inbound_idempotency_conflict',b'inbound_retryable_unavailable',b'inbound_registry_reference',
@@ -229,13 +234,18 @@ class Preservation(unittest.TestCase):
                                                     if R5B_MARKER in finance:
                                                         # R5B follows the FIN-W2 block: the installed file (#187 terminology + FIN-W2) is byte-identical up to the R5B marker.
                                                         finance,r5b=finance.split(R5B_MARKER)
-                                                        if MX_MARKER in r5b:
-                                                            # RC33 PR-2: the inbound block follows R5b; everything up to its marker is the
-                                                            # published R5b file and the inbound keys are new.
-                                                            r5b,mxb=r5b.split(MX_MARKER)
-                                                            self.assertEqual(MX_BEFORE[lang],hashlib.sha256(raw.split(MX_MARKER)[0]).hexdigest())
-                                                            self.assertEqual(MX_KEYS,keys(mxb))
-                                                            self.assertFalse(set(MX_KEYS)&set(keys(data.split(MX_MARKER)[0])))
+                                                        if R5C_MARKER in r5b:
+                                                            # The installed R5b file (after FIN-W2) is byte-identical up to the R5c marker.
+                                                            r5b,r5c=r5b.split(R5C_MARKER)
+                                                            if MX_MARKER in r5c:
+                                                                # RC33 PR-2: the inbound block follows R5c; everything up to its marker is the published R5c file.
+                                                                r5c,mxb=r5c.split(MX_MARKER)
+                                                                self.assertEqual(MX_BEFORE[lang],hashlib.sha256(raw.split(MX_MARKER)[0]).hexdigest())
+                                                                self.assertEqual(MX_KEYS,keys(mxb))
+                                                                self.assertFalse(set(MX_KEYS)&set(keys(data.split(MX_MARKER)[0])))
+                                                            self.assertEqual(R5C_BEFORE[lang],hashlib.sha256(raw.split(R5C_MARKER)[0]+b'\n').hexdigest())
+                                                            self.assertEqual(R5C_KEYS,keys(r5c))
+                                                            self.assertFalse(set(R5C_KEYS)&set(keys(data.split(R5C_MARKER)[0])))
                                                         self.assertEqual(R5B_BEFORE[lang],hashlib.sha256(raw.split(R5B_MARKER)[0]+b'\n').hexdigest())
                                                         self.assertEqual(R5B_KEYS,keys(r5b))
                                                         self.assertFalse(set(R5B_KEYS)&set(keys(data.split(R5B_MARKER)[0])))
