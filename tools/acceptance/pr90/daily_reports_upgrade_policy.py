@@ -5,6 +5,10 @@ NEW = {'local_kbacompany_dreport', 'local_kbacompany_dreportver', 'local_kbacomp
 ADR0010_TABLES = {'local_kbacompany_dreportcc', 'local_kbacompany_dreportset'}
 # R5a (owner decisions K1-K6): reporting calendar, calendar exceptions, absence periods.
 R5A_TABLES = {'local_kbacompany_rptcalendar', 'local_kbacompany_dreportoff', 'local_kbacompany_dreportabs'}
+# RC33 PR-2 (owner D1-D4, 24.11.2026): seven additive inbound tables of the disabled fake MAX slice.
+INBOUND_TABLES = {'local_kbacompany_inbns', 'local_kbacompany_inbconn', 'local_kbacompany_inbgroup',
+                  'local_kbacompany_inbsender', 'local_kbacompany_inbreceipt', 'local_kbacompany_inbhold',
+                  'local_kbacompany_inbaudit'}
 ADDITIONS = {
     (2026111100, 2026111601): NEW,
     (2026111100, 2026112301): NEW | ADR0010_TABLES,
@@ -17,6 +21,11 @@ ADDITIONS = {
     (2026111601, 2026112401): ADR0010_TABLES | R5A_TABLES,
     (2026112301, 2026112401): R5A_TABLES,
     (2026112400, 2026112401): set(),
+    (2026111100, 2026112500): NEW | ADR0010_TABLES | R5A_TABLES | INBOUND_TABLES,
+    (2026111601, 2026112500): ADR0010_TABLES | R5A_TABLES | INBOUND_TABLES,
+    (2026112301, 2026112500): R5A_TABLES | INBOUND_TABLES,
+    (2026112400, 2026112500): INBOUND_TABLES,
+    (2026112401, 2026112500): INBOUND_TABLES,
 }
 
 
@@ -50,7 +59,7 @@ def upgraded(before, after):
 
 def fresh_equal(fresh, upgrade):
     version = upgrade.get('version')
-    require(version in (2026111601, 2026112301, 2026112400, 2026112401) and fresh.get('version') == version, 'fresh/upgrade version mismatch')
+    require(version in (2026111601, 2026112301, 2026112400, 2026112401, 2026112500) and fresh.get('version') == version, 'fresh/upgrade version mismatch')
     require(fresh.get('schemas') and fresh['schemas'] == upgrade.get('schemas'), 'fresh/upgrade full domain schema differs')
 
 

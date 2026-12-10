@@ -121,6 +121,7 @@ def validate_repo(root: Path) -> list[str]:
         "local/kbacompany/release/RELEASE_NOTES_RC29_build2026111601.md",
         "local/kbacompany/release/RELEASE_NOTES_RC29_build2026112301.md",
         "local/kbacompany/release/RELEASE_NOTES_RC29_build2026112400.md",
+        "local/kbacompany/release/RELEASE_NOTES_RC29_build2026112500.md",
         "local/kbacompany/release/RELEASE_NOTES_RC29_build2026112401.md",
     ]
     for name in expected:
@@ -130,8 +131,8 @@ def validate_repo(root: Path) -> list[str]:
         return problems + ["Moodle plugin source directory missing"]
     versiontext = (plugin / "version.php").read_text(encoding="utf-8")
     match = re.search(r"\$plugin->version\s*=\s*(\d+)\s*;", versiontext)
-    if not match or int(match.group(1)) != 2026112401:
-        problems.append("plugin version must be 2026112401")
+    if not match or int(match.group(1)) != 2026112500:
+        problems.append("plugin version must be 2026112500")
     if "1.1.0-rc29" not in versiontext:
         problems.append("RC30 must not be promoted before live acceptance")
     try:
@@ -154,6 +155,8 @@ def validate_repo(root: Path) -> list[str]:
         problems.append("ADR-0010 reviewer/copy checkpoint missing or duplicated")
     if upgrade.count("if ($oldversion < 2026112400)") != 1 or upgrade.count("upgrade_plugin_savepoint(true, 2026112400") != 1:
         problems.append("R5a reporting calendar checkpoint missing or duplicated")
+    if upgrade.count("if ($oldversion < 2026112500)") != 1 or upgrade.count("upgrade_plugin_savepoint(true, 2026112500") != 1:
+        problems.append("RC33 inbound tables checkpoint missing or duplicated")
     if upgrade.count("if ($oldversion < 2026112401)") != 1 or upgrade.count("upgrade_plugin_savepoint(true, 2026112401") != 1:
         problems.append("R5c reminder registration checkpoint missing or duplicated")
     # Never allow local runtime state or credentials inside installable code.

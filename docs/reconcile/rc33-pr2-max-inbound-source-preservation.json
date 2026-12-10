@@ -1,0 +1,25 @@
+{
+ "scope": "exact intentional source updates; not runtime, concurrency or release acceptance",
+ "base_sha": "30525e6e15e7efcf8b520478e73f8c4f36a051c2 (main 30525e6: #183, #200, #207, #209, #219, no lang or PR-2 file changed, via PR-1 c935cd7; previously main 85ed6c2: R5b #175 and FIN-W2 #186 append their lang blocks before the inbound block, BDO-2 #210, CI #214; via PR-1 34efbb5; previously main b78ad00, BDO-1 #206 tools only, via PR-1 d12f816; main cfc4cf6, terminology #187, via PR-1 5494e59 with N28; previously main 79186e6 via PR-1 2c6e083, main 74e00c4 R5a #172 via PR-1 cd1bcbb, and main 0884643; PR-2 first written on 9c9bc0cca8f9ed668c449180f43c16202503ec14)",
+ "normalization": "CRLF to LF only",
+ "previous_evidence": "docs/reconcile/rc33-pr1-communication-write-gate-source-preservation.json; lang chain after docs/reconcile/daily-reports-r5b-source-preservation.json (main #175, after FIN-W2 #186, terminology #187 and R5a #172)",
+ "decision": "docs/reconcile/RC33_PR2_MAX_INBOUND_SERVER.md and docs/adr/ADR-0012-temporary-narrow-inbound-delegation.md (owner D1-D4 2026-11-24, PR #88 / issue #75; split approved 2026-11-24)",
+ "change": "add_participant refuses to widen the audience of a discussion bound to an inbound import (communication_importaudience); one append-only RU/EN block for the capability, inbound refusal categories, registry errors and privacy metadata. Schema, services and version are additive and outside this chain.",
+ "files": [
+  {
+   "path": "local/kbacompany/classes/local/communication_service.php",
+   "before_sha256_lf": "cefbe4a727ea29be908988739db76b265049a63bf3ba02236fb5437a11e24b89",
+   "after_sha256_lf": "815ec9cf56f0b34126e168e91c62280730709077b377b3fbc6f72da669d785d9"
+  },
+  {
+   "path": "local/kbacompany/lang/en/local_kbacompany.php",
+   "before_sha256_lf": "5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97",
+   "after_sha256_lf": "6f1f8d24d943884199ce08a167f1e3443796b54038b384607edbd19d579693ae"
+  },
+  {
+   "path": "local/kbacompany/lang/ru/local_kbacompany.php",
+   "before_sha256_lf": "d834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4",
+   "after_sha256_lf": "f18dc8a6df706ffbbc88ab2fd72f3e565084b503eb1c0a3998883a1bbd7d99f1"
+  }
+ ]
+}
