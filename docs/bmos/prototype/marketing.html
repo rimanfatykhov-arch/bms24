@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Маркетинг · BMOS</title><style>
+:root{color-scheme:light;--ink:#163a3a;--sub:#415e61;--line:#cbdcda;--accent:#0c6158;--paper:#f7faf8}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+header{background:#123a38;color:white;padding:14px max(5vw,calc((100vw - 1060px)/2));display:flex;align-items:center;gap:14px}header b{letter-spacing:.06em}header span{border-left:1px solid #759592;padding-left:14px}
+main{width:min(92%,1060px);margin:2.4rem auto}.top{display:flex;justify-content:space-between;align-items:end;gap:1rem}h1{font-size:clamp(2rem,4vw,3rem);margin:.12rem 0;letter-spacing:-.04em}h2{font-size:1.28rem;margin:0 0 .45rem}.sub,small{color:var(--sub)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:1.5rem 0;gap:12px}.metric,section{background:white;border:1px solid var(--line);border-radius:12px;padding:1.15rem}.metric strong{display:block;font-size:2rem;color:var(--accent);line-height:1.25}.metric small{display:block}
+.panels{display:grid;grid-template-columns:1.55fr 1fr;gap:14px;align-items:start}.row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:.9rem 0;border-top:1px solid var(--line)}.row span{display:block;font-size:.88rem;color:var(--sub)}button{border:1px solid #7ba69f;background:#fff;color:var(--accent);padding:.5rem .85rem;font:inherit;border-radius:6px;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #d48026;outline-offset:2px}.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.55;cursor:default}
+label{display:block;font-weight:650}input{width:100%;margin:.3rem 0 .8rem;padding:.65rem;border:1px solid #7ba69f;border-radius:6px;font:inherit}.status{background:#e8f4ee;padding:.45rem .7rem;border-radius:6px}.actions{display:flex;gap:.45rem;flex-wrap:wrap}a{color:var(--accent)}footer{margin-top:1rem}.empty{color:var(--sub)}p{margin:.5rem 0 .8rem}
+@media(max-width:760px){.panels{grid-template-columns:1fr}.top{align-items:start;flex-direction:column}.metrics{gap:6px}.metric{padding:.6rem}.metric strong{font-size:1.35rem}.metric small{font-size:.77rem}main{margin:1.3rem auto}.row{align-items:start}}
+@media(max-width:410px){.metrics{grid-template-columns:1fr}.metric{display:flex;align-items:baseline;gap:.65rem;flex-wrap:wrap}.metric strong{order:-1}}
+</style></head><body><header><b>BMOS</b><span>Маркетинг</span></header><main>
+<div class="top"><div><small>Компания «Север» · Учебная кампания</small><h1>Итоги недели</h1></div><div class="sub">30 ноября — 6 декабря 2026</div></div>
+<div class="metrics"><div class="metric">Заявки<strong id="leads"></strong></div><div class="metric">Состоявшиеся звонки<strong id="calls"></strong></div><div class="metric">Подтверждённая выручка<strong id="paid"></strong><small id="coverage"></small></div></div>
+<div class="panels"><section><h2>Публикации и результат</h2><p class="sub">Выберите материал, чтобы подготовить следующую тему.</p><div id="rows"></div></section>
+<section id="editor"><h2>План следующей недели</h2><p id="empty" class="empty">Сначала выберите публикацию.</p><div id="draft" hidden><p id="basis"></p>
+<label for="topic">Тема черновика</label><input id="topic" maxlength="160" autocomplete="off"><p class="status" id="state" aria-live="polite"></p>
+<div class="actions"><button id="review">Передать на согласование</button><button class="primary" id="approve" hidden>Одобрить редакцию</button></div></div></section></div>
+<footer><small>Учебные решения действуют до перезагрузки страницы.</small> · <a href="index.html">Экраны BMOS</a></footer>
+</main><script>
+"use strict";
+const posts = [
+ {id:1,title:"Как читать недельный отчёт", leads:9, calls:4, paid:18000, topic:"Три вопроса к недельному отчёту"},
+ {id:2,title:"Шаблон повестки планёрки", leads:5, calls:2, paid:0, topic:"Как уложить планёрку в 20 минут"},
+ {id:3,title:"Чек-лист руководителя", leads:6, calls:1, paid:null, topic:"Как пользоваться чек-листом в первую неделю"}
+];
+const get = id => document.getElementById(id);
+const formatter = new Intl.NumberFormat("ru-RU");
+const money = amount => formatter.format(amount) + " ₽";
+const confirmed = posts.filter(p => p.paid !== null);
+get("leads").textContent = posts.reduce((n,p) => n+p.leads,0);
+get("calls").textContent = posts.reduce((n,p) => n+p.calls,0);
+get("paid").textContent = confirmed.length ? money(confirmed.reduce((n,p) => n+p.paid,0)) : "Ожидает сверки";
+get("coverage").textContent = "Сверено материалов: " + confirmed.length + " из " + posts.length;
+const drafts = new Map();
+let active;
+function refresh() {
+ const d = drafts.get(active);
+ const caption = {draft:"Черновик", review:"На согласовании", approved:"Одобрено руководителем"};
+ get("state").textContent = caption[d.status] + " · редакция " + d.rev;
+ get("review").hidden = d.status !== "draft";
+ get("review").disabled = !d.topic.trim();
+ get("approve").hidden = d.status !== "review";
+}
+function select(post) {
+ active = post.id;
+ if (!drafts.has(active)) drafts.set(active,{topic:post.topic,rev:1,status:"draft"});
+ get("empty").hidden = true;
+ get("draft").hidden = false;
+ const payment = post.paid === null ? "Оплаты ещё не сверены." : "Подтверждённая выручка " + money(post.paid) + ".";
+ get("basis").textContent = "Основание — «" + post.title + "». " + payment;
+ get("topic").value = drafts.get(active).topic;
+ refresh();
+ get("topic").focus();
+}
+for (const post of posts) {
+ const row = document.createElement("div");
+ row.className = "row";
+ const info = document.createElement("div");
+ const title = document.createElement("b");
+ const detail = document.createElement("span");
+ const button = document.createElement("button");
+ title.textContent = post.title;
+ const payment = post.paid === null ? "Оплаты ожидают сверки" : money(post.paid);
+ detail.textContent = "Заявки " + post.leads + " · Звонки " + post.calls + " · " + payment;
+ button.textContent = "В план";
+ button.setAttribute("aria-label", "В план — " + post.title);
+ button.onclick = () => select(post);
+ info.append(title, detail);
+ row.append(info, button);
+ get("rows").append(row);
+}
+get("topic").oninput = () => {
+ const draft = drafts.get(active);
+ if (draft.status !== "draft") draft.rev++;
+ draft.topic = get("topic").value;
+ draft.status = "draft";
+ refresh();
+};
+get("review").onclick = () => {
+ const draft = drafts.get(active);
+ if (draft.status === "draft" && draft.topic.trim()) draft.status = "review";
+ refresh();
+};
+get("approve").onclick = () => {
+ const draft = drafts.get(active);
+ if (draft.status === "review") draft.status = "approved";
+ refresh();
+};
+</script></body></html>
