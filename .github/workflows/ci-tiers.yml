@@ -33,7 +33,10 @@ jobs:
           # Changing the tier machinery itself replays the two completed RC31 releases as evidence.
           if any(p.startswith('tools/ci/') or p == '.github/workflows/ci-tiers.yml' for p in changed):
               targets += [{'name': 'replay-pr80-css', 'base': 'bfc4d2b9307b520e197fa91c7ec87faa204be527', 'head': 'd732306608e17cbca46c3b274f15e5955ef6cb53'},
-                          {'name': 'replay-pr81-attachments', 'base': 'c2d9b0c1f72d84b3efccf62c84d41cd7eda52343', 'head': '5f5f5dd8f11a24951c70c23f813af1186d3ce217'},
+                          # PR81 predates the multi-file composer and task-discussion message edit/withdraw: those scenarios are
+                          # reported NOT APPLICABLE on this replay only (browser_acceptance.py); every other BROWSER check still runs.
+                          {'name': 'replay-pr81-attachments', 'base': 'c2d9b0c1f72d84b3efccf62c84d41cd7eda52343', 'head': '5f5f5dd8f11a24951c70c23f813af1186d3ce217',
+                           'browser_skip': 'multiattachments,message_actions'},
                           # Negative control: a deliberate security regression + EN/RU drift applied only inside the runner.
                           # The tiers must detect it (FAST lang parity FAIL; classifier FULL; STANDARD PHPUnit FAIL).
                           {'name': 'negative-control', 'base': head, 'head': head, 'patch': 'tools/ci/negative/security_regression.patch',
@@ -357,6 +360,7 @@ jobs:
           DBPORT: '3306'
           DBUSER: root
           DBPASS: isolated-ci-only
+          BROWSER_SKIP_SCENARIOS: ${{ matrix.target.browser_skip || '' }}
         run: python candidate/tools/ci/browser_acceptance.py
       - name: Negative control must be detected by BROWSER
         if: matrix.target.expect.browser == 'fail'

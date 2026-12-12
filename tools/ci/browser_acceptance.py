@@ -24,6 +24,13 @@ HERE = Path(__file__).resolve().parent / 'browser'
 sys.path.insert(0, str(HERE))
 import contract  # noqa: E402
 
+# Replay targets only (set by ci-tiers.yml): scenarios the replayed release does not contain. Never set for the candidate.
+SKIP = tuple(s for s in os.environ.get('BROWSER_SKIP_SCENARIOS', '').split(',') if s)
+try:
+    EXPECTED = contract.required_check_names(SKIP)
+except ValueError as error:
+    sys.exit(str(error))
+
 
 def env(name):
     v = os.environ.get(name, '')
@@ -66,6 +73,14 @@ def check(name, ok, **detail):
 def load(name):
     p = evidence / name
     return json.loads(p.read_text()) if p.exists() else None
+
+
+def skip_scenario(name):
+    # Visible in the report, never PASS: the replayed target does not contain this scenario, so nothing was verified here.
+    for check in contract.SKIPPABLE_SCENARIOS[name]:
+        report['checks'][check] = {'status': 'NOT APPLICABLE',
+                                   'reason': 'replayed target predates scenario %s; not verified on this target' % name}
+        print('%-52s NOT APPLICABLE' % check, flush=True)
 
 
 def start_server(extra=()):
@@ -151,11 +166,17 @@ try:
     record(contract.evaluate(contract.access_checks(load('p02-access.json'))))
     # Preserve evidence on failure, then fail closed on exit status AND exact observations.
     # Run before the deliberate 64 KiB server limit, and after historical ACL snapshots.
-    multi_exit = timed('multiattachments', lambda: browser('multiattachments.py', 'verify'))
-    record(contract.evaluate(contract.multiattachment_checks(load('multiattachment-result.json'), multi_exit)))
+    if 'multiattachments' in SKIP:
+        skip_scenario('multiattachments')
+    else:
+        multi_exit = timed('multiattachments', lambda: browser('multiattachments.py', 'verify'))
+        record(contract.evaluate(contract.multiattachment_checks(load('multiattachment-result.json'), multi_exit)))
     # Edit/withdraw own task-discussion messages: owned+legacy, 1440+320, click+keyboard, server negatives.
-    actions_exit = timed('message_actions', lambda: browser('message_actions.py', 'verify'))
-    record(contract.evaluate(contract.message_action_checks(load('message-actions-result.json'), actions_exit)))
+    if 'message_actions' in SKIP:
+        skip_scenario('message_actions')
+    else:
+        actions_exit = timed('message_actions', lambda: browser('message_actions.py', 'verify'))
+        record(contract.evaluate(contract.message_action_checks(load('message-actions-result.json'), actions_exit)))
     timed('server_restart_64k', lambda: start_server(['-d', 'upload_max_filesize=64K', '-d', 'post_max_size=8M']))
     timed('oversize', lambda: browser('attachments.py', 'oversize'))
     timed('db_state_oversize', lambda: php_state('oversize'))
@@ -164,8 +185,9 @@ except Exception as e:
     report['error'] = '%s: %s' % (type(e).__name__, str(e)[:300])
 finally:
     stop_server()
-expected = contract.required_check_names()
+expected = EXPECTED
 report['required_checks'] = expected
+report['skipped_scenarios'] = list(SKIP)
 for k in expected:
     report['checks'].setdefault(k, {'status': 'NOT RUN'})
 report['status'] = 'PASS' if all(report['checks'][k]['status'] == 'PASS' for k in expected) else 'FAIL'
