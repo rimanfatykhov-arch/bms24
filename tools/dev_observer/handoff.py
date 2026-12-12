@@ -17,10 +17,24 @@ def field(record, key):
     return escape(value.strip())
 
 
+HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+HOST = re.compile(rf"{HOST_LABEL}(?:\.{HOST_LABEL})*")
+
+
 def evidence(item):
     url = item["url"]
-    target = urlsplit(url)
-    if target.scheme != "https" or not target.netloc or target.username or target.password:
+    if not isinstance(url, str) or not url or len(url) > 2048:
+        raise ValueError("Evidence must be an HTTPS URL")
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in url):
+        raise ValueError("Evidence must be an HTTPS URL")
+    try:
+        target = urlsplit(url)
+        port = target.port  # raises ValueError for a malformed port
+    except ValueError:
+        raise ValueError("Evidence must be an HTTPS URL") from None
+    host = target.hostname or ""
+    if (target.scheme != "https" or "@" in target.netloc or not HOST.fullmatch(host)
+            or (port is not None and not 1 <= port <= 65535)):
         raise ValueError("Evidence must be an HTTPS URL")
     return f'<a href="{escape(url, quote=True)}">{field(item, "label")}</a>'
 
@@ -45,6 +59,8 @@ def render(record):
         if event is not None:
             if event["head"] != head or event["handoff_id"] != record["handoff_id"]:
                 raise ValueError(f"Evidence belongs to another handoff or commit: {key}")
+            if key != "assignment" and event == record["assignment"]:
+                raise ValueError(f"Receipt repeats the assignment instead of confirming it: {key}")
             status = evidence(event)
         else:
             status = "Подтверждение ожидается"

@@ -234,3 +234,77 @@ class HandoffTemplateRegressionTest(unittest.TestCase):
         self.assertNotIn("Карточка A", html_next)
         self.assertNotIn("b" * 40, html_next)
         self.assertSourcesUnchanged()
+
+
+class HandoffEvidenceNegativeTest(unittest.TestCase):
+    """Malformed evidence and duplicated receipts are refused; valid evidence still renders."""
+
+    BAD_URLS = [
+        "https://:443/x", "https://example.org:bad/x", "https://bad host/path", "https://example.org:0/x",
+        "https://example.org:65536/x", "https://user@example.org/x", "https://user:pw@example.org/x",
+        "https://example.org/x\n", "https://exa mple.org/x", "https:///x", "https://ex_ample.org/x",
+        "http://example.org/x", "ftp://example.org/x", "", 1234, None,
+    ]
+
+    def setUp(self):
+        self.record = sample_record()
+
+    def test_malformed_urls_are_refused(self):
+        for url in self.BAD_URLS:
+            with self.subTest(url=url):
+                self.record["result"] = {"head": "b" * 40, "handoff_id": "release",
+                                         "label": "Карточка", "url": url}
+                with self.assertRaises(ValueError):
+                    render(self.record)
+
+    def test_valid_urls_with_port_render(self):
+        for url in ("https://example.org/x", "https://example.org:8443/x", "https://sub.example.org/a?b=c"):
+            with self.subTest(url=url):
+                self.record["result"] = {"head": "b" * 40, "handoff_id": "release",
+                                         "label": "Карточка", "url": url}
+                self.assertIn(f'href="{url}"', render(self.record))
+
+    def test_receipt_exact_copy_of_assignment_is_refused(self):
+        for key in ("ack", "result"):
+            with self.subTest(key=key):
+                self.record[key] = dict(self.record["assignment"])
+                with self.assertRaises(ValueError):
+                    render(self.record)
+                self.record[key] = None
+
+    def test_distinct_events_sharing_a_url_are_allowed(self):
+        event = self.record["assignment"]
+        self.record["ack"] = {**event, "label": "Квитанция получения"}
+        self.record["result"] = {**event, "label": "Карточка готова"}
+        html = render(self.record)
+        self.assertIn('<p class="phase">Результат передан</p>', html)
+
+
+class HandoffCliInputErrorTest(unittest.TestCase):
+    """Real CLI: malformed evidence gives exit 2, no traceback and no output file."""
+
+    def run_with_result(self, result_url):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            record = sample_record()
+            record["result"] = {**record["assignment"], "label": "Карточка", "url": result_url}
+            source = directory / "record.json"
+            source.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            output = directory / "card.html"
+            result = subprocess.run([sys.executable, "-B", str(CLI), str(source), str(output)],
+                                    capture_output=True, text=True, encoding="utf-8")
+            return result, output.exists()
+
+    def test_numeric_url_is_refused_without_traceback(self):
+        result, created = self.run_with_result(1234)
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse(created)
+
+    def test_malformed_urls_are_refused_without_traceback(self):
+        for url in ("https://bad host/path", "https://:443", "https://example.org:bad/x"):
+            with self.subTest(url=url):
+                result, created = self.run_with_result(url)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(created)
