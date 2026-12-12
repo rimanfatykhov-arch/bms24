@@ -52,6 +52,7 @@ def render(record):
         previous = evidence(prior)
     steps = []
     statuses = []
+    seen_pairs = {}
     for key, label in (("assignment", "Поручение опубликовано"), ("ack", "Получено исполнителем"), ("result", "Результат передан")):
         event = record[key]
         if event is None and key == "assignment":
@@ -59,9 +60,12 @@ def render(record):
         if event is not None:
             if event["head"] != head or event["handoff_id"] != record["handoff_id"]:
                 raise ValueError(f"Evidence belongs to another handoff or commit: {key}")
-            if key != "assignment" and event == record["assignment"]:
-                raise ValueError(f"Receipt repeats the assignment instead of confirming it: {key}")
             status = evidence(event)
+            # Compare displayed pairs (URL and trimmed label) with every earlier event; other JSON fields are ignored.
+            pair = (event["url"], event["label"].strip())
+            if pair in seen_pairs:
+                raise ValueError(f"Receipt repeats {seen_pairs[pair]} instead of confirming it: {key}")
+            seen_pairs[pair] = key
         else:
             status = "Подтверждение ожидается"
         statuses.append(event is not None)

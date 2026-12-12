@@ -272,6 +272,35 @@ class HandoffEvidenceNegativeTest(unittest.TestCase):
                     render(self.record)
                 self.record[key] = None
 
+    def receipt(self, label, url, **extra):
+        return {"head": "b" * 40, "handoff_id": "release", "label": label, "url": url, **extra}
+
+    def test_copied_receipt_pair_is_refused_even_with_extra_fields(self):
+        ack = self.receipt("ACK", "https://example.org/ack")
+        self.record["ack"] = ack
+        self.record["result"] = {**ack, "note": "copied"}
+        with self.assertRaises(ValueError):
+            render(self.record)
+
+    def test_pair_comparison_trims_label_whitespace(self):
+        self.record["ack"] = self.receipt("ACK", "https://example.org/ack")
+        self.record["result"] = self.receipt("  ACK  ", "https://example.org/ack")
+        with self.assertRaises(ValueError):
+            render(self.record)
+
+    def test_receipt_repeating_assignment_pair_is_refused(self):
+        self.record["ack"] = self.receipt("Источник ", self.record["assignment"]["url"], note="x")
+        with self.assertRaises(ValueError):
+            render(self.record)
+
+    def test_same_url_with_distinct_labels_and_result_without_ack_are_allowed(self):
+        url = "https://example.org/ack"
+        self.record["ack"] = self.receipt("ACK", url)
+        self.record["result"] = self.receipt("Карточка готова", url)
+        self.assertIn('<p class="phase">Результат передан</p>', render(self.record))
+        self.record["ack"] = None
+        self.assertIn('<p class="phase">Результат передан</p>', render(self.record))
+
     def test_distinct_events_sharing_a_url_are_allowed(self):
         event = self.record["assignment"]
         self.record["ack"] = {**event, "label": "Квитанция получения"}
@@ -300,6 +329,24 @@ class HandoffCliInputErrorTest(unittest.TestCase):
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
         self.assertFalse(created)
+
+    def test_copied_receipt_is_refused_without_traceback_or_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            record = sample_record()
+            ack = {"head": record["head"], "handoff_id": "release", "label": "ACK",
+                   "url": "https://example.org/ack"}
+            record["ack"] = ack
+            record["result"] = dict(ack)
+            source = directory / "record.json"
+            source.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+            output = directory / "card.html"
+            result = subprocess.run([sys.executable, "-B", str(CLI), str(source), str(output)],
+                                    capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(2, result.returncode, result.stderr)
+            self.assertIn("repeats", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(output.exists())
 
     def test_malformed_urls_are_refused_without_traceback(self):
         for url in ("https://bad host/path", "https://:443", "https://example.org:bad/x"):
