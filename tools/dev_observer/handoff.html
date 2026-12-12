@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$title · Пульт разработки</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#152f40;font:16px/1.5 system-ui,sans-serif}
+header{background:#102e40;color:#fff;padding:1rem max(5vw,calc((100vw - 960px)/2));font-weight:650;white-space:nowrap}
+main{width:min(92%,960px);margin:2.6rem auto}h1{font-size:clamp(1.7rem,4vw,2.7rem);line-height:1.13;margin:.45rem 0 1rem}
+h2{font-size:1.1rem;margin:0 0 .65rem}p{margin:.35rem 0}.meta,small{color:#4b606a}.phase{color:#784512;background:#fff0d6;padding:.25rem .6rem;border-radius:.35rem;display:inline-block}
+.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:1rem;margin:1.6rem 0}section{border:1px solid #d5dfe2;background:white;border-radius:12px;padding:1.25rem}
+a{color:#075b74;text-underline-offset:.18em}li{display:flex;justify-content:space-between;align-items:baseline;gap:1em;padding:.7rem 0;border-top:1px solid #e1e8e9}ol{padding:0;margin:0}
+strong{font-size:.92em}code{overflow-wrap:anywhere}dl{display:grid;grid-template-columns:max-content 1fr;gap:.45rem 1rem}dt{color:#4b606a}dd{margin:0;min-width:0}footer{margin-top:1rem}
+@media(max-width:680px){main{margin:1.4rem auto}.grid{grid-template-columns:1fr}li{display:block}li strong{display:block}dl{display:block}dd{margin-bottom:.55rem}}
+</style><header>Пульт разработки</header><main><div class="meta">Проект BMS24 · Снимок на $observed</div>
+<h1>$title</h1><p class="phase">$phase</p><div class="grid"><section><h2>Передача работы</h2><ol>$steps</ol></section>
+<section><h2>Следующий шаг</h2><p>$next_action</p><dl><dt>Исполнитель</dt><dd>$executor</dd></dl><h2>Решение владельца</h2><p>$owner_decision</p></section></div>
+<section><h2>Проверяемая версия</h2><dl><dt>Ветка</dt><dd><code>$branch</code></dd><dt>Коммит</dt><dd><code>$head</code></dd><dt>Поручение</dt><dd><code>$handoff_id</code></dd><dt>Предыдущая приёмка</dt><dd>$previous</dd></dl></section>
+</main></html>

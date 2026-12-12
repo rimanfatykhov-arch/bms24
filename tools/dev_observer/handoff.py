@@ -1,0 +1,83 @@
+"""Render a verified handoff record as a standalone, read-only operator card."""
+import argparse
+import json
+import os
+import re
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from string import Template
+from urllib.parse import urlsplit
+
+
+def field(record, key):
+    value = record[key]
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing text: {key}")
+    return escape(value.strip())
+
+
+def evidence(item):
+    url = item["url"]
+    target = urlsplit(url)
+    if target.scheme != "https" or not target.netloc or target.username or target.password:
+        raise ValueError("Evidence must be an HTTPS URL")
+    return f'<a href="{escape(url, quote=True)}">{field(item, "label")}</a>'
+
+
+def render(record):
+    head = record["head"]
+    if not re.fullmatch(r"[a-f0-9]{40}", head):
+        raise ValueError("Invalid commit SHA")
+    observed = datetime.fromisoformat(record["observed_at"])
+    if observed.utcoffset() is None:
+        raise ValueError("Observation time must include a timezone")
+    prior = record.get("prior_acceptance")
+    previous = "Ожидает проверки"
+    if prior and prior["head"] == head:
+        previous = evidence(prior)
+    steps = []
+    statuses = []
+    for key, label in (("assignment", "Поручение опубликовано"), ("ack", "Получено исполнителем"), ("result", "Результат передан")):
+        event = record[key]
+        if event is None and key == "assignment":
+            raise ValueError("Assignment requires a source")
+        if event is not None:
+            if event["head"] != head or event["handoff_id"] != record["handoff_id"]:
+                raise ValueError(f"Evidence belongs to another handoff or commit: {key}")
+            status = evidence(event)
+        else:
+            status = "Подтверждение ожидается"
+        statuses.append(event is not None)
+        steps.append(f'<li><span>{label}</span><strong>{status}</strong></li>')
+    phase = "Результат передан" if statuses[2] else ("В работе" if statuses[1] else "Ожидаем подтверждение")
+    inputs = {k: field(record, k) for k in ("title", "executor", "branch", "handoff_id", "next_action", "owner_decision")}
+    template = Template(Path(__file__).with_name("handoff.html").read_text(encoding="utf-8"))
+    return template.substitute(**inputs, phase=phase, steps="".join(steps), head=head,
+                               observed=observed.strftime("%d.%m.%Y %H:%M %z"),
+                               previous=previous)
+
+
+def check_output(record_path, output):
+    # Never write over the input record: same file, hard link or symbolic link alias.
+    if output.is_symlink():
+        raise ValueError("Output must not be a symbolic link")
+    if output.exists() and os.path.samefile(record_path, output):
+        raise ValueError("Output would overwrite the input record")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("record", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        html = render(json.loads(args.record.read_text(encoding="utf-8-sig")))
+        check_output(args.record, args.output)
+        args.output.write_text(html, encoding="utf-8")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        parser.exit(2, f"Handoff error: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
