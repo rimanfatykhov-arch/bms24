@@ -1,6 +1,7 @@
 """Render a verified handoff record as a standalone, read-only operator card."""
 import argparse
 import json
+import os
 import re
 from datetime import datetime
 from html import escape
@@ -57,6 +58,14 @@ def render(record):
                                previous=previous)
 
 
+def check_output(record_path, output):
+    # Never write over the input record: same file, hard link or symbolic link alias.
+    if output.is_symlink():
+        raise ValueError("Output must not be a symbolic link")
+    if output.exists() and os.path.samefile(record_path, output):
+        raise ValueError("Output would overwrite the input record")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("record", type=Path)
@@ -64,6 +73,7 @@ def main():
     args = parser.parse_args()
     try:
         html = render(json.loads(args.record.read_text(encoding="utf-8-sig")))
+        check_output(args.record, args.output)
         args.output.write_text(html, encoding="utf-8")
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(2, f"Handoff error: {error}\n")

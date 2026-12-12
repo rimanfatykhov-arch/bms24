@@ -1,6 +1,26 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from handoff import render
+
+CLI = Path(__file__).with_name("handoff.py")
+
+
+def sample_record():
+    head = "b" * 40
+    event = {"head": head, "handoff_id": "release", "label": "Источник",
+             "url": "https://example.org/assignment"}
+    return {
+        "title": "Проверка", "branch": "test", "head": head, "handoff_id": "release",
+        "executor": "Автор", "observed_at": "2026-12-11T00:00:00+03:00",
+        "assignment": event, "ack": None, "result": None, "prior_acceptance": None,
+        "next_action": "Подготовить карточку", "owner_decision": "После проверки",
+    }
 
 
 class HandoffTest(unittest.TestCase):
@@ -36,3 +56,61 @@ class HandoffTest(unittest.TestCase):
     def test_previous_acceptance_is_scoped_to_commit(self):
         self.record["prior_acceptance"] = {**self.event, "head": "a" * 40, "label": "Старая приёмка"}
         self.assertNotIn("Старая приёмка", render(self.record))
+
+
+class HandoffCliOverwriteTest(unittest.TestCase):
+    """Real CLI runs on temporary files: the input record must never be overwritten."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.record = self.dir / "record.json"
+        self.payload = json.dumps(sample_record(), ensure_ascii=False).encode("utf-8")
+        self.record.write_bytes(self.payload)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, record, output):
+        return subprocess.run([sys.executable, "-B", str(CLI), str(record), str(output)],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def assertRefused(self, result):
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("overwrite", result.stderr + result.stdout)
+        self.assertEqual(self.payload, self.record.read_bytes())
+
+    def test_same_path_is_refused_and_record_unchanged(self):
+        self.assertRefused(self.run_cli(self.record, self.record))
+
+    def test_hard_link_is_refused_and_record_unchanged(self):
+        alias = self.dir / "alias.json"
+        try:
+            os.link(self.record, alias)
+        except OSError as error:
+            self.skipTest(f"hard links unavailable: {error}")
+        self.assertRefused(self.run_cli(self.record, alias))
+        self.assertEqual(self.payload, alias.read_bytes())
+
+    def test_symlink_output_is_refused_and_record_unchanged(self):
+        alias = self.dir / "alias-link.json"
+        try:
+            os.symlink(self.record, alias)
+        except OSError as error:
+            self.skipTest(f"symbolic links unavailable: {error}")
+        self.assertRefused(self.run_cli(self.record, alias))
+
+    def test_record_reached_through_symlink_is_refused(self):
+        link = self.dir / "record-link.json"
+        try:
+            os.symlink(self.record, link)
+        except OSError as error:
+            self.skipTest(f"symbolic links unavailable: {error}")
+        self.assertRefused(self.run_cli(link, self.record))
+
+    def test_distinct_files_render_html_and_keep_json(self):
+        output = self.dir / "card.html"
+        result = self.run_cli(self.record, output)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("<!doctype html>", output.read_text(encoding="utf-8").lower())
+        self.assertEqual(self.payload, self.record.read_bytes())
