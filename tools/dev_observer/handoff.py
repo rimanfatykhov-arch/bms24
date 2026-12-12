@@ -59,11 +59,20 @@ def render(record):
 
 
 def check_output(record_path, output):
-    # Never write over the input record: same file, hard link or symbolic link alias.
+    # Never write over an input or a source of this tool: the record, the card template and the script.
+    # Identity is checked by file (same file, hard link or symbolic link), not by path text.
     if output.is_symlink():
         raise ValueError("Output must not be a symbolic link")
-    if output.exists() and os.path.samefile(record_path, output):
-        raise ValueError("Output would overwrite the input record")
+    if not output.exists():
+        return
+    protected = (
+        (record_path, "the input record"),
+        (Path(__file__).with_name("handoff.html"), "the card template"),
+        (Path(__file__), "the handoff script"),
+    )
+    for source, label in protected:
+        if os.path.samefile(source, output):
+            raise ValueError(f"Output would overwrite {label}")
 
 
 def main():

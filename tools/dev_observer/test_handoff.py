@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -145,3 +146,91 @@ class HandoffSymlinkGuardWithoutPrivilegeTest(unittest.TestCase):
             self.assertIn("symbolic link", stderr.getvalue())
             self.assertFalse(output.exists())
             self.assertEqual(payload, record.read_bytes())
+
+
+def card(title, head, handoff_id):
+    record = sample_record()
+    record.update(title=title, head=head, handoff_id=handoff_id)
+    record["assignment"] = {**record["assignment"], "head": head, "handoff_id": handoff_id,
+                            "url": f"https://example.org/{handoff_id}"}
+    return record
+
+
+class HandoffTemplateRegressionTest(unittest.TestCase):
+    """Runs the CLI from a temporary copy, so the real template and script are never at risk."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.tool = root / "tool"
+        self.tool.mkdir()
+        for name in ("handoff.py", "handoff.html"):
+            shutil.copy2(CLI.with_name(name), self.tool / name)
+        self.script = self.tool / "handoff.py"
+        self.template = self.tool / "handoff.html"
+        self.script_bytes = self.script.read_bytes()
+        self.template_bytes = self.template.read_bytes()
+        self.dir = root
+        self.record_a = self.write_record("a.json", card("Карточка A", "b" * 40, "release-a"))
+        self.record_b = self.write_record("b.json", card("Карточка B", "c" * 40, "release-b"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_record(self, name, record):
+        path = self.dir / name
+        path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def run_cli(self, record, output):
+        return subprocess.run([sys.executable, "-B", str(self.script), str(record), str(output)],
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def assertSourcesUnchanged(self):
+        self.assertEqual(self.template_bytes, self.template.read_bytes())
+        self.assertEqual(self.script_bytes, self.script.read_bytes())
+
+    def test_template_output_is_refused_and_template_kept(self):
+        result = self.run_cli(self.record_a, self.template)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("overwrite the card template", result.stderr)
+        self.assertSourcesUnchanged()
+
+    def test_hard_link_to_template_is_refused_and_template_kept(self):
+        alias = self.dir / "template-alias.html"
+        try:
+            os.link(self.template, alias)
+        except OSError as error:
+            self.skipTest(f"hard links unavailable: {error}")
+        result = self.run_cli(self.record_a, alias)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("overwrite the card template", result.stderr)
+        self.assertSourcesUnchanged()
+
+    def test_script_output_is_refused_and_script_kept(self):
+        result = self.run_cli(self.record_a, self.script)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("overwrite the handoff script", result.stderr)
+        self.assertSourcesUnchanged()
+
+    def test_regeneration_and_next_card_use_the_real_template(self):
+        out = self.dir / "card.html"
+        first = self.run_cli(self.record_a, out)
+        self.assertEqual(0, first.returncode, first.stderr)
+        self.assertIn("Карточка A", out.read_text(encoding="utf-8"))
+
+        regenerated = self.run_cli(self.record_b, out)
+        self.assertEqual(0, regenerated.returncode, regenerated.stderr)
+        html_b = out.read_text(encoding="utf-8")
+        self.assertIn("Карточка B", html_b)
+        self.assertIn("c" * 40, html_b)
+        self.assertNotIn("Карточка A", html_b)
+
+        next_card = self.dir / "card-b.html"
+        result = self.run_cli(self.record_b, next_card)
+        self.assertEqual(0, result.returncode, result.stderr)
+        html_next = next_card.read_text(encoding="utf-8")
+        self.assertIn("Карточка B", html_next)
+        self.assertNotIn("Карточка A", html_next)
+        self.assertNotIn("b" * 40, html_next)
+        self.assertSourcesUnchanged()
