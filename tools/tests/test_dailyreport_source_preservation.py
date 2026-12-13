@@ -99,6 +99,15 @@ R5C_KEYS=[b'dailyreports_remind_task',b'dailyreports_remind_title',b'messageprov
 _R5C=json.loads((ROOT/'docs/reconcile/daily-reports-r5c-source-preservation.json').read_text(encoding='utf-8'))
 R5C_BEFORE={lang:next(r['before_sha256_lf'] for r in _R5C['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
             for lang in ('en','ru')}
+MX_MARKER=b'\n// RC33 MAX fake-provider inbound slice (2026-11-24): restricted import, registry and refusals.\n'
+MX_KEYS=[b'kbacompany:importinbound',b'inbound_unauthenticated',b'inbound_scope_denied',b'inbound_payload_invalid',
+         b'inbound_idempotency_conflict',b'inbound_retryable_unavailable',b'inbound_registry_reference',
+         b'inbound_registry_principal',b'inbound_registry_invalid',b'inbound_registry_exists',
+         b'inbound_registry_namespace',b'inbound_registry_state',b'inbound_registry_thread',b'inbound_registry_user',
+         b'communication_importaudience',b'privacy:metadata:inbound']
+_MX=json.loads((ROOT/'docs/reconcile/rc33-pr2-max-inbound-source-preservation.json').read_text(encoding='utf-8'))
+MX_BEFORE={lang:next(r['before_sha256_lf'] for r in _MX['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
+           for lang in ('en','ru')}
 _R2=json.loads((ROOT/'docs/reconcile/daily-reports-r2-source-preservation.json').read_text(encoding='utf-8'))
 R2_AFTER={lang:next(r['after_sha256_lf'] for r in _R2['files'] if r['path']==f'local/kbacompany/lang/{lang}/local_kbacompany.php')
           for lang in ('en','ru')}
@@ -130,7 +139,13 @@ def lang_bytes(lang):
     exactly: the current file must hash to after_sha256_lf and the reverted file to before_sha256_lf.
     """
     name=f'local/kbacompany/lang/{lang}/local_kbacompany.php'
-    data=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
+    data=current_lang(lang)
+    # RC33 PR-2 appends the inbound block after #187: the terminology change is bound on the bytes before its marker,
+    # and the appended block is carried over unchanged (its own chain is checked in the R5a branch below).
+    mx=b''
+    if MX_MARKER in data:
+        data,mx=data.split(MX_MARKER,1)
+        mx=MX_MARKER+mx
     row=next(r for r in _TER['files'] if r['path']==name)
     # Blocks appended after #187 (FIN-W2) are not part of the terminology file: bind #187 to the prefix before them.
     tail=b''
@@ -143,7 +158,10 @@ def lang_bytes(lang):
         current[rep['line']-1]=rep['before'].encode('utf-8')
     reverted=b'\n'.join(current)
     assert hashlib.sha256(reverted).hexdigest()==row['before_sha256_lf'],name
-    return reverted+tail
+    return reverted+tail+mx
+
+def current_lang(lang):
+    return (ROOT/f'local/kbacompany/lang/{lang}/local_kbacompany.php').read_bytes().replace(b'\r\n',b'\n')
 
 def keys(blob): return re.findall(rb"^\$string\['([^']+)'\]",blob,re.M)
 
@@ -219,6 +237,12 @@ class Preservation(unittest.TestCase):
                                                         if R5C_MARKER in r5b:
                                                             # The installed R5b file (after FIN-W2) is byte-identical up to the R5c marker.
                                                             r5b,r5c=r5b.split(R5C_MARKER)
+                                                            if MX_MARKER in r5c:
+                                                                # RC33 PR-2: the inbound block follows R5c; everything up to its marker is the published R5c file.
+                                                                r5c,mxb=r5c.split(MX_MARKER)
+                                                                self.assertEqual(MX_BEFORE[lang],hashlib.sha256(raw.split(MX_MARKER)[0]).hexdigest())
+                                                                self.assertEqual(MX_KEYS,keys(mxb))
+                                                                self.assertFalse(set(MX_KEYS)&set(keys(data.split(MX_MARKER)[0])))
                                                             self.assertEqual(R5C_BEFORE[lang],hashlib.sha256(raw.split(R5C_MARKER)[0]+b'\n').hexdigest())
                                                             self.assertEqual(R5C_KEYS,keys(r5c))
                                                             self.assertFalse(set(R5C_KEYS)&set(keys(data.split(R5C_MARKER)[0])))

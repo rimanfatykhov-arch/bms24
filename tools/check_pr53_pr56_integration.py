@@ -72,9 +72,10 @@ def check(root=ROOT):
     reviewed_metadata={'AGENTS.md','docs/00_MASTER_CONTEXT.md'}
     for name, expected in plan['unchanged_schema_hashes'].items():
         # ADR-0009 R1 appends five additive daily report tables, ADR-0010 two more (dreportcc, dreportset);
+        # R5a appends three more (rptcalendar, dreportoff, dreportabs), see daily-reports-r5a-source-preservation.json;
+        # RC33 PR-2 then appends seven inbound tables (inb*), see rc33-pr2-max-inbound-source-preservation.json;
         # every earlier table definition is unchanged.
-        # R5a appends three more (rptcalendar, dreportoff, dreportabs); see daily-reports-r5a-source-preservation.json.
-        target = {'local/kbacompany/db/install.xml': '7ab700a0459af874deaa2bef392636bd07b5a788db59d3c50773e7a54ef9dedf'}.get(name, expected)
+        target = {'local/kbacompany/db/install.xml': 'b95413868095777b509d50d893f685655c7e66cad4351694b7c0d22177b1730b'}.get(name, expected)
         if digest(root/name)!=target:
             errors.append('shared schema/helper changed: '+name)
     # UX-1: exact append-only language/scoped CSS follow-up over E2.
@@ -166,6 +167,11 @@ def check(root=ROOT):
     # See docs/reconcile/RC33_PR1_COMMUNICATION_WRITE_GATE.md.
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'cefbe4a727ea29be908988739db76b265049a63bf3ba02236fb5437a11e24b89'
     reviewed_followup['local/kbacompany/classes/local/employee_service.php'] = '80a5502f410dd618dc1b64988a7824343960145d3276a7d8e89e8cd0db5f48be'
+    # RC33 PR-2 (owner D1-D4 2026-11-24, ADR-0012): fixed import audience in add_participant and the append-only
+    # inbound lang block. See docs/reconcile/RC33_PR2_MAX_INBOUND_SERVER.md.
+    reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = '815ec9cf56f0b34126e168e91c62280730709077b377b3fbc6f72da669d785d9'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '6f1f8d24d943884199ce08a167f1e3443796b54038b384607edbd19d579693ae'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'f18dc8a6df706ffbbc88ab2fd72f3e565084b503eb1c0a3998883a1bbd7d99f1'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
@@ -178,7 +184,7 @@ def check(root=ROOT):
         errors.append('one historical0902 release note was lost')
     upgrade=(root/'local/kbacompany/db/upgrade.php').read_text(encoding='utf-8')
     versions=[int(v) for v in re.findall(r'upgrade_plugin_savepoint\(true,\s*(\d+)',upgrade)]
-    if len(versions)!=488 or versions!=sorted(set(versions)) or versions[-6:]!=[2026111100,2026111600,2026111601,2026112301,2026112400,2026112401]:
+    if len(versions)!=489 or versions!=sorted(set(versions)) or versions[-6:]!=[2026111600,2026111601,2026112301,2026112400,2026112401,2026112500]:
         errors.append('merged upgrade chronology/identity changed')
     driver=(root/'tools/tests/moodle_acceptance.php').read_text(encoding='utf-8')
     for ref in [plan['pr53_sha'],plan['pr56_sha']]:
