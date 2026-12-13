@@ -261,12 +261,25 @@ final class access_role_service {
 
     /** Re-read mutable authorization after waiting for the company gate, before opening the write transaction. */
     private static function require_current_role_admin(string $companyuuid, int $actor, int $roleid, bool $enabled): void {
-        global $DB;
+        global $CFG, $DB;
         if (!$DB->record_exists('user', ['id' => $actor, 'deleted' => 0, 'suspended' => 0])) {
             throw new \required_capability_exception(\context_system::instance(),
                 permission_service::CAPABILITY_MANAGE, 'nopermissions', '');
         }
         self::require_administrator($companyuuid, $actor);
+        // has_capability() can reuse the pre-wait request snapshot. Keep that check (including login-as
+        // restrictions), but also require a live system grant. No session or global cache reset.
+        if (!is_siteadmin($actor)) {
+            $context = \context_system::instance();
+            [$allowed, $prohibited] = get_roles_with_cap_in_context($context, permission_service::CAPABILITY_MANAGE);
+            $roles = array_column(get_user_roles($context, $actor, false), 'roleid');
+            if (!empty($CFG->defaultuserroleid)) {
+                $roles[] = (int)$CFG->defaultuserroleid;
+            }
+            if (!array_intersect($roles, $allowed) || array_intersect($roles, $prohibited)) {
+                throw new \required_capability_exception($context, permission_service::CAPABILITY_MANAGE, 'nopermissions', '');
+            }
+        }
         $role = self::own_role($companyuuid, $roleid);
         if ($enabled && !$role->active) {
             throw new \invalid_parameter_exception('Cannot grant access through an inactive role');

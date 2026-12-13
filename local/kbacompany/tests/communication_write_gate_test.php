@@ -187,6 +187,63 @@ final class communication_write_gate_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists(access_role_service::ASSIGN_TABLE, ['roleid' => $role]));
     }
 
+    public static function role_loss_cases(): array {
+        $cases = [];
+        foreach (['assign', 'grant'] as $operation) {
+            foreach ([true, false] as $enabled) {
+                foreach (['assignment', 'capability'] as $loss) {
+                    $cases[] = [$operation, $enabled, $loss];
+                }
+            }
+        }
+        return $cases;
+    }
+
+    /** @dataProvider role_loss_cases */
+    public function test_owner_loses_system_access_while_waiting(string $operation, bool $enabled, string $loss): void {
+        global $CFG, $DB;
+        $f = $this->fixture();
+        $this->setAdminUser();
+        $company = $f['other'];
+        $owner = (int)$f['author']->id;
+        $user = (int)$f['peer']->id;
+        $DB->set_field('local_kbacorp_member', 'membertype', 'owner',
+            ['companyid' => $f['otherid'], 'userid' => $owner]);
+        $role = access_role_service::create_role($company, $f['admin'], 'Owner test', '');
+        // The default authenticated user role can itself allow manageorganization. Use an inert test role.
+        $CFG->defaultuserroleid = $this->getDataGenerator()->create_role();
+        $systemrole = $this->getDataGenerator()->create_role();
+        $contextid = \context_system::instance()->id;
+        assign_capability('local/kbacompany:manageorganization', CAP_ALLOW, $systemrole, $contextid);
+        role_assign($systemrole, $owner, $contextid);
+        $this->setUser($f['author']);
+        $this->assertFalse(is_siteadmin($owner));
+        $this->assertTrue(access_role_service::can_administer($company, $owner));
+        $table = $operation === 'assign' ? access_role_service::ASSIGN_TABLE : access_role_service::GRANT_TABLE;
+        $write = static function(bool $allow) use ($operation, $company, $owner, $role, $user) {
+            if ($operation === 'assign') {
+                access_role_service::assign($company, $owner, $role, $user, $allow);
+            } else {
+                access_role_service::set_grant($company, $owner, $role, 'task', 'edit', $allow);
+            }
+        };
+        if (!$enabled) {
+            $write(true);
+        }
+        $this->while_waiting($company, static function() use ($DB, $systemrole, $owner, $contextid, $loss) {
+            // Model a separate request without refreshing this request's access cache.
+            $where = ['roleid' => $systemrole, 'contextid' => $contextid];
+            if ($loss === 'assignment') {
+                $DB->delete_records('role_assignments', $where + ['userid' => $owner]);
+            } else {
+                $DB->delete_records('role_capabilities', $where + ['capability' => 'local/kbacompany:manageorganization']);
+            }
+        }, static function() use ($write, $enabled) {
+            $write($enabled);
+        }, 'nopermissions');
+        $this->assertSame(!$enabled, $DB->record_exists($table, ['companyuuid' => $company, 'roleid' => $role]));
+    }
+
     public function test_role_assignment_rechecks_recipient_but_removal_remains_possible(): void {
         global $DB;
         $f = $this->fixture();

@@ -143,6 +143,8 @@ class CommunicationWriteGateProtocolTest(unittest.TestCase):
                 self.assertIn("'suspended' => 0", locked)
         admin = body(source, 'require_current_role_admin')
         self.assertIn('self::require_administrator(', admin)
+        self.assertIn('get_user_roles($context, $actor, false)', admin)
+        self.assertIn('get_roles_with_cap_in_context(', admin)
         self.assertIn('self::own_role(', admin)
 
     def test_n28_meeting_participant_is_rechecked_under_the_gate(self):
