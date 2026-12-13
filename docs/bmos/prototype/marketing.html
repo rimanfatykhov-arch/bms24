@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Бизнес Академия · Отдел маркетинга</title><style>
+:root{color-scheme:light;--ink:#163a3a;--sub:#415e61;--line:#cbdcda;--accent:#0c6158;--paper:#f7faf8}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+header{background:#123a38;color:white;padding:14px max(5vw,calc((100vw - 1060px)/2));display:flex;align-items:center;gap:14px}header b{letter-spacing:.06em}header span{border-left:1px solid #759592;padding-left:14px}
+main{width:min(92%,1060px);margin:2.4rem auto}.top{display:flex;justify-content:space-between;align-items:end;gap:1rem}h1{font-size:clamp(2rem,4vw,3rem);margin:.12rem 0;letter-spacing:-.04em}h2{font-size:1.28rem;margin:0 0 .45rem}.sub,small{color:var(--sub)}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:1.5rem 0;gap:12px}.metric,section{background:white;border:1px solid var(--line);border-radius:12px;padding:1.15rem}.metric strong{display:block;font-size:2rem;color:var(--accent);line-height:1.25}.metric small{display:block}
+.panels{display:grid;grid-template-columns:1.55fr 1fr;gap:14px;align-items:start}.row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:.9rem 0;border-top:1px solid var(--line)}.row span{display:block;font-size:.88rem;color:var(--sub)}button{border:1px solid #7ba69f;background:#fff;color:var(--accent);padding:.5rem .85rem;font:inherit;border-radius:6px;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #d48026;outline-offset:2px}.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.55;cursor:default}
+label{display:block;font-weight:650}input{width:100%;margin:.3rem 0 .8rem;padding:.65rem;border:1px solid #7ba69f;border-radius:6px;font:inherit}.status{background:#e8f4ee;padding:.45rem .7rem;border-radius:6px}.actions{display:flex;gap:.45rem;flex-wrap:wrap}a{color:var(--accent)}footer{margin-top:1rem}.empty{color:var(--sub)}p{margin:.5rem 0 .8rem}
+details{padding:1rem 1.15rem;border:1px solid var(--line);border-radius:12px;background:white;margin-bottom:1rem}summary{cursor:pointer;color:var(--accent);font-weight:650}summary:focus-visible,select:focus-visible{outline:3px solid #d48026;outline-offset:2px}select{font:inherit;max-width:100%;margin:.3rem 0;padding:.4rem}
+@media(max-width:760px){.panels{grid-template-columns:1fr}.top{align-items:start;flex-direction:column}.metrics{gap:6px}.metric{padding:.6rem}.metric strong{font-size:1.35rem}.metric small{font-size:.77rem}main{margin:1.3rem auto}.row{align-items:start}}
+@media(max-width:410px){.metrics{grid-template-columns:1fr}.metric{display:flex;align-items:baseline;gap:.65rem;flex-wrap:wrap}.metric strong{order:-1}}
+</style></head><body><header><b>BMS24</b><span>Отдел маркетинга</span></header><main>
+<nav aria-label="Путь в оргсхеме"><a href="index.html#marketing-department">Оргсхема «Бизнес Академии»</a> / Отдел маркетинга</nav>
+<div class="top"><div><small>Учебный пример · показатели вымышлены</small><h1>Вебинар для руководителей</h1><p class="sub">Итоги кампании «Как делегировать задачи команде»</p></div><div class="sub">30 ноября — 6 декабря 2026</div></div>
+<div class="metrics"><div class="metric">Заявки на вебинар<strong id="leads"></strong></div><div class="metric">Консультации по обучению<strong id="calls"></strong></div><div class="metric">Подтверждённые оплаты обучения<strong id="paid"></strong><small id="coverage"></small></div></div>
+<details id="reconciliation"><summary>Сверка Telegram с CRM и оплатами</summary>
+<p>Одна зарегистрированная сделка соответствует одной заявке на этот вебинар. Консультацию подтверждает отдел продаж.</p>
+<label for="statement">Учебная выписка финансов</label>
+<select id="statement"><option value="full">Полная выписка</option><option value="partial">Частичная выписка</option><option value="missing">Выписка ещё не получена</option></select>
+<p id="reconciled" aria-live="polite"></p><ul id="receipts"></ul>
+<small>Скачать учебные данные для локальной сверки: <a download="scope.json" id="download-scope">область</a>, <a download="crm.json" id="download-crm">CRM</a>, <a download="finance.json" id="download-finance">финансы</a>.</small>
+</details>
+<div class="panels"><section><h2>Публикации и результат</h2><p class="sub">Выберите материал, чтобы подготовить следующую тему.</p><div id="rows"></div></section>
+<section id="editor"><h2>План следующей недели</h2><p class="sub">Редактор готовит тему. Руководитель отдела маркетинга согласует редакцию.</p><p id="empty" class="empty">Сначала выберите публикацию.</p><div id="draft" hidden><p id="basis"></p>
+<label for="topic">Тема черновика</label><input id="topic" maxlength="160" autocomplete="off"><p class="status" id="state" aria-live="polite"></p>
+<div class="actions"><button id="review">Передать на согласование</button><button class="primary" id="approve" hidden>Одобрить редакцию</button><button id="return-draft" hidden>Вернуть редактору</button></div></div></section></div>
+<footer><small>Учебные решения действуют до перезагрузки страницы.</small></footer>
+</main><script src="marketing-reconcile.js"></script><script src="marketing-telegram-sample.js"></script><script>
+"use strict";
+const posts = [
+ {id:1,title:"Приглашение на вебинар в Telegram", topic:"Как проверить результат делегированной задачи"},
+ {id:2,title:"Письмо выпускникам Академии", leads:5, calls:2, paid:0, topic:"Какие задачи выпускники передали команде"},
+ {id:3,title:"Статья с чек-листом делегирования", leads:6, calls:1, paid:null, topic:"Пять вопросов перед передачей задачи"}
+];
+const get = id => document.getElementById(id);
+const formatter = new Intl.NumberFormat("ru-RU");
+const money = amount => formatter.format(amount) + " ₽";
+function showTotals() {
+ const confirmed = posts.filter(p => p.paid !== null);
+ get("leads").textContent = posts.reduce((n,p) => n+p.leads,0);
+ get("calls").textContent = posts.reduce((n,p) => n+p.calls,0);
+ get("paid").textContent = confirmed.length ? money(confirmed.reduce((n,p) => n+p.paid,0)) : "Ожидает сверки";
+ get("coverage").textContent = "Полностью сверено материалов: " + confirmed.filter(p => !p.partial).length + " из " + posts.length;
+}
+const drafts = new Map();
+let active;
+function refresh() {
+ const d = drafts.get(active);
+ const caption = {draft:"Черновик", review:"На согласовании", returned:"На доработке", approved:"Одобрено руководителем"};
+ get("state").textContent = caption[d.status] + " · редакция " + d.rev;
+ get("review").hidden = d.status !== "draft";
+ get("review").disabled = !d.topic.trim();
+ get("approve").hidden = d.status !== "review";
+ get("return-draft").hidden = d.status !== "review";
+}
+function select(post) {
+ active = post.id;
+ if (!drafts.has(active)) drafts.set(active,{topic:post.topic,rev:1,status:"draft"});
+ get("empty").hidden = true;
+ get("draft").hidden = false;
+ showBasis(post);
+ get("topic").value = drafts.get(active).topic;
+ refresh();
+ get("topic").focus();
+}
+function paymentLabel(post) {
+ if (post.paid === null) return "Оплаты ожидают сверки";
+ return money(post.paid) + (post.partial ? " · частично сверено" : "");
+}
+function showBasis(post) {
+ get("basis").textContent = "Основание — «" + post.title + "». Заявки на вебинар: " + post.leads +
+   ". Проведённые консультации: " + post.calls + ". " + paymentLabel(post) + ".";
+}
+function showRows() {
+ get("rows").replaceChildren();
+ for (const post of posts) {
+   const row = document.createElement("div");
+   row.className = "row";
+   const info = document.createElement("div");
+   const title = document.createElement("b");
+   const detail = document.createElement("span");
+   const button = document.createElement("button");
+   title.textContent = post.title;
+   detail.textContent = "Заявки " + post.leads + " · Консультации " + post.calls + " · " + paymentLabel(post);
+   button.textContent = "В план";
+   button.setAttribute("aria-label", "В план — " + post.title);
+   button.onclick = () => select(post);
+   info.append(title, detail);
+   row.append(info, button);
+   get("rows").append(row);
+ }
+}
+function showReconciliation() {
+ const mode = get("statement").value;
+ let finance = academyFinance;
+ if (mode === "missing") finance = null;
+ if (mode === "partial") finance = {...academyFinance, complete:false, entries:academyFinance.entries.slice(0,1)};
+ const summary = reconcileMarketing(academyScope, academyCrm, finance);
+ const post = posts[0];
+ const draft = drafts.get(post.id);
+ if (draft && draft.status !== "draft") {
+   draft.status = "draft";
+   draft.rev++;
+ }
+ post.leads = summary.registrations;
+ post.calls = summary.consultations;
+ post.paid = summary.confirmed_minor === null ? null : summary.confirmed_minor / 100;
+ post.partial = !summary.finance_complete;
+ get("reconciled").textContent = "Заявки: " + post.leads + ". Консультации: " + post.calls +
+   ". Подтверждённые операции: " + (finance ? summary.confirmed_entries : "нет выписки") +
+   ". Исключено повторов в CRM: " + summary.duplicates_crm +
+   (finance ? ", в выписке: " + summary.duplicates_finance : "") + ".";
+ const receipts = new Map((finance?.entries || []).map(entry => [entry.entry_id, entry]));
+ get("receipts").replaceChildren();
+ for (const entry of receipts.values()) {
+   const item = document.createElement("li");
+   item.textContent = "Сделка " + entry.deal_id + " · платёж " + entry.entry_id + " · " + money(entry.amount_minor / 100);
+   get("receipts").append(item);
+ }
+ for (const [name, data] of Object.entries({scope:academyScope, crm:academyCrm, finance})) {
+   const link = get("download-" + name);
+   link.href = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data,null,2));
+ }
+ showTotals();
+ showRows();
+ if (active === post.id) {
+   showBasis(post);
+   refresh();
+ }
+}
+get("statement").onchange = showReconciliation;
+showReconciliation();
+if (location.hash === "#reconciliation") get("reconciliation").open = true;
+get("topic").oninput = () => {
+ const draft = drafts.get(active);
+ if (draft.status !== "draft") draft.rev++;
+ draft.topic = get("topic").value;
+ draft.status = "draft";
+ refresh();
+};
+get("review").onclick = () => {
+ const draft = drafts.get(active);
+ if (draft.status === "draft" && draft.topic.trim()) draft.status = "review";
+ refresh();
+};
+get("approve").onclick = () => {
+ const draft = drafts.get(active);
+ if (draft.status === "review") draft.status = "approved";
+ refresh();
+};
+get("return-draft").onclick = () => {
+ const draft = drafts.get(active);
+ if (draft.status === "review") draft.status = "returned";
+ refresh();
+};
+</script></body></html>
