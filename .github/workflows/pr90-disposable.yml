@@ -1,7 +1,7 @@
 name: Release disposable Moodle acceptance
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/nav217-baseline]
 permissions:
   contents: read
 jobs:
@@ -16,6 +16,59 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the isolated NAV 217 route before packaging
+        if: github.base_ref != 'main'
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit('HOLD NAV 217 - ' + reason)
+
+          def git(*args):
+              return subprocess.check_output(['git', '--no-replace-objects', *args], text=True)
+
+          event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+          pr = event['pull_request']
+          repo = 'rimanfatykhov-arch/bms24'
+          source = 'feature/nav-doc-fin-blocks'
+          target = 'release/nav217-baseline'
+          head = '8ea21fa108231676e5aa938447e7e3f0753a2bab'
+          parent = '79456ed4b1a5a5b1883f6bf5580d8577e9af8ce1'
+          base = pr['base']['sha']
+          require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request' and event['number'] == pr['number'] == 217,
+                  'unexpected event or PR')
+          require(os.environ['GITHUB_REPOSITORY'] == event['repository']['full_name'] ==
+                  pr['base']['repo']['full_name'] == pr['head']['repo']['full_name'] == repo, 'unexpected repository')
+          require(os.environ['GITHUB_HEAD_REF'] == pr['head']['ref'] == source and pr['head']['sha'] == head,
+                  'unexpected source')
+          require(os.environ['GITHUB_BASE_REF'] == pr['base']['ref'] == target and re.fullmatch('[0-9a-f]{40}', base),
+                  'unexpected base')
+          for sha in (head, base):
+              git('cat-file', '-e', sha + '^{commit}')
+          require(git('rev-parse', 'HEAD').strip() == head, 'wrong checkout')
+          for branch, sha in ((source, head), (target, base)):
+              require(git('rev-parse', '--verify', 'refs/remotes/origin/' + branch).strip() == sha, 'stale branch')
+          require(git('show', '-s', '--format=%P', base).strip() == parent, 'wrong or multiple parents')
+
+          # Include tree entries to reject even an unexpected empty subtree.
+          files = {
+              '.github/workflows/ci-tiers.yml', '.github/workflows/pr90-disposable.yml',
+              '.github/workflows/pr48-moodle-acceptance.yml', '.github/workflows/rc30-schema-repair.yml',
+              '.github/workflows/rc30-corporate2613-repair.yml',
+              'tools/check_workflow_policy.py', 'tools/test_workflow_policy_1878.py',
+          }
+          expected = dict.fromkeys(files, '100644')
+          expected.update(dict.fromkeys(('.github', '.github/workflows', 'tools'), '040000'))
+          changes = git('diff-tree', '--no-commit-id', '--no-renames', '-r', '-t', '--raw', '-z', parent, base).split('\0')
+          require(changes.pop() == '' and len(changes) == 2 * len(expected), 'wrong change count')
+          for header, path in zip(changes[::2], changes[1::2]):
+              mode = expected.pop(path, None)
+              old, new, _, _, status = header.split()
+              require(mode and old == ':' + mode and new == mode and status == 'M', 'unexpected path, mode or status')
+          PY
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - name: Verify baseline policy and task viewport fallback

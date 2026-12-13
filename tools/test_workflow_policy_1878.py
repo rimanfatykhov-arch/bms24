@@ -45,6 +45,25 @@ class WorkflowPolicyTest(unittest.TestCase):
         with self.assertRaises(WorkflowHold):
             validate(self.text, package.replace('github.event.pull_request.head.sha', 'github.sha'))
 
+    def test_nav217_package_fails_closed(self):
+        package = PACKAGE_WORKFLOW.read_text(encoding='utf-8')
+        for original, replacement in (
+            ('main, release/nav217-baseline', 'release/nav217-baseline'),
+            ('release/nav217-baseline', 'release/*'),
+            ('release/nav217-baseline', 'release/nav217-baseline, extra'),
+            ("if: github.base_ref != 'main'", 'if: false'),
+            ('fetch-depth: 0', 'fetch-depth: 1'),
+            ('feature/nav-doc-fin-blocks', 'feature/other'),
+            ('8ea21fa1', '8ea21fa2'),
+            ('79456ed4', '79456ed5'),
+            ('100644', '120000'),
+            ('tools/test_workflow_policy_1878.py', 'tools/other.py'),
+        ):
+            with self.subTest(original=original):
+                self.assertIn(original, package)
+                with self.assertRaises(WorkflowHold):
+                    validate(self.text, package.replace(original, replacement, 1))
+
     def test_static_workflow_cannot_upload_a_duplicate(self):
         self.assert_hold(self.text + '\n      - uses: actions/upload-artifact@v4\n')
 

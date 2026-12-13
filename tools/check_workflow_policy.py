@@ -6,6 +6,7 @@ or a human review of changed workflow files.
 """
 from __future__ import annotations
 from pathlib import Path
+import hashlib
 import re
 import sys
 
@@ -34,9 +35,14 @@ def validate(text: str, package: str | None = None) -> None:
     if 'actions/upload-artifact@' in text:
         raise WorkflowHold('the static workflow must not publish a second candidate')
     package_job = package.split('\n  rehearsal:', 1)[0]
+    # The extra target is allowed only with the reviewed checkout, guard and packaging steps.
+    if '    branches: [main, release/nav217-baseline]' in package_job:
+        expected = '8e3f93edc05610ac86cbba7fbc255d24e2424ff01ffbf65c362517261f85ce8e'
+        if hashlib.sha256(package_job.encode('utf-8')).hexdigest() != expected:
+            raise WorkflowHold('unexpected NAV 217 package job')
     for expression in (
         r'(?m)^\s{2}pull_request:\s*$',
-        r'(?m)^\s{4}branches: \[main\]\s*$',
+        r'(?m)^on:\n  pull_request:\n    branches: \[main(?:, release/nav217-baseline)?\]\npermissions:$',
         r'(?m)^permissions:\s*\n\s{2}contents:\s*read\s*$',
         r'ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}',
         r'python tools/acceptance/pr90/package\.py',
