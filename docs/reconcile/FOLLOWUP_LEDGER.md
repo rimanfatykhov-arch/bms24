@@ -66,7 +66,8 @@
 
 ## Что не изменилось
 
-Плагин, схема, версия, права, CI workflow. Существующие цепочки
+Плагин, схема, версия, права. В CI добавлен один шаг: запуск `test_followup_ledger.py` рядом с
+`test_pr102_source_preservation.py`; существующие шаги не менялись. Существующие цепочки
 `test_dailyreport_source_preservation.py` и `test_pr102_source_preservation.py` проверяют
 замороженный префикс так же, как раньше.
 
