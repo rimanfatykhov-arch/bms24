@@ -16,8 +16,16 @@ class local_kbacompany_office_incoming_hook_lock_factory extends \core\lock\db_r
     /** @var string[] resources acquired, in order */
     public static $acquired = [];
 
+    /** @var string[] resources that could not be acquired (timeout), in order */
+    public static $refused = [];
+
+    /** @var int|null cap on the wait in seconds, so a test of a blocked revocation does not wait 10 s */
+    public static $maxtimeout = null;
+
     public function get_lock($resource, $timeout, $maxlifetime = 86400) {
+        if (self::$maxtimeout !== null) { $timeout = min((int)$timeout, (int)self::$maxtimeout); }
         $lock = parent::get_lock($resource, $timeout, $maxlifetime);
+        if (!$lock) { self::$refused[] = (string)$resource; }
         if ($lock) {
             self::$acquired[] = (string)$resource;
             foreach (self::$hooks as $prefix => $hook) {

@@ -20,6 +20,7 @@ use local_kbacorporate\local\repository;
 /**
  * DOC-W3 incoming register: regressions for the six Codex findings on PR #196. Synthetic data only.
  *   p.1 rights revoked while a write waits for the card or series lock      -> test_p1_*
+ *       and a role assignment or grant revoked between the re-check and the write (company ACL lock)
  *   p.2 a failed save must not re-send stale fields with a fresh lockversion -> test_p2_*
  *   p.3 a registered card must keep a valid date of receipt                  -> test_p3_*
  *   p.4 both date fields are calendars on the new, edit and correct forms    -> test_p4_*
@@ -30,6 +31,8 @@ final class office_incoming_regression_test extends \advanced_testcase {
     protected function tearDown(): void {
         \local_kbacompany_office_incoming_hook_lock_factory::$hooks = [];
         \local_kbacompany_office_incoming_hook_lock_factory::$acquired = [];
+        \local_kbacompany_office_incoming_hook_lock_factory::$refused = [];
+        \local_kbacompany_office_incoming_hook_lock_factory::$maxtimeout = null;
         parent::tearDown();
     }
 
@@ -286,6 +289,90 @@ final class office_incoming_regression_test extends \advanced_testcase {
             $this->unhook();
             $this->reopen($c, $user, $s['admin']);
             $op($user, $uuid);   // Positive control.
+        }
+    }
+
+    /**
+     * The four combinations of the clarified p.1: a revocation by access_role_service::assign(false) or
+     * ::set_grant(false), against a registration (registrar right) and a draft save (author right).
+     */
+    private function acl_cases(array $s): array {
+        $c = $s['a']['uuid'];
+        $cases = [];
+        foreach (['assign', 'set_grant'] as $kind) {
+            foreach (['register', 'save'] as $op) {
+                $user = $op === 'register' ? $s['ra'] : $s['aa'];
+                $role = $op === 'register' ? $s['registrar'] : $s['author'];
+                $right = $op === 'register' ? 'register' : 'create';
+                $set = static function(bool $on) use ($kind, $c, $s, $role, $user, $right) {
+                    if ($kind === 'assign') {
+                        access_role_service::assign($c, $s['admin'], $role, $user, $on);
+                    } else {
+                        access_role_service::set_grant($c, $s['admin'], $role, 'office_incoming', $right, $on);
+                    }
+                };
+                $write = function(string $uuid) use ($op, $c, $s, $user) {
+                    return $op === 'register' ? incoming::register($c, $user, $uuid, 0, \core\uuid::generate())
+                        : incoming::save($c, $user, $uuid, 0, $this->data('Saved under the ACL lock'));
+                };
+                $cases[$kind . '/' . $op] = [$set, $write, $user, $right,
+                    $op === 'register' ? 'officein_err_denied' : 'officein_err_notfound'];
+            }
+        }
+        return $cases;
+    }
+
+    public function test_p1_role_or_grant_revocation_during_the_write_waits_until_it_has_committed(): void {
+        global $DB;
+        $s = $this->scenario();
+        $c = $s['a']['uuid'];
+        $key = access_role_service::acl_lock_key($c);
+        foreach ($this->acl_cases($s) as $name => [$set, $write, $user, $right]) {
+            $uuid = incoming::create($c, $s['aa'], \core\uuid::generate(), $this->data('ACL wait ' . $name));
+            $acl = [$DB->count_records('local_kbacompany_aclassign', ['companyuuid' => $c]),
+                $DB->count_records('local_kbacompany_aclgrant', ['companyuuid' => $c])];
+            $attempt = ['code' => null];
+            \local_kbacompany_office_incoming_hook_lock_factory::$maxtimeout = 1;
+            // Runs right after the write took the company ACL lock: the lock is held from before the re-check of
+            // rights until commit, so this is the window between rights() and the write.
+            $this->hook('acl:', function() use ($set, &$attempt) {
+                try {
+                    $set(false);
+                    $attempt['code'] = 'completed';
+                } catch (\moodle_exception $e) {
+                    $attempt['code'] = $e->errorcode;
+                }
+            });
+            $result = $write($uuid);
+            $this->assert_hook_fired('acl:');
+            $this->assertSame('officein_err_acllock', $attempt['code'], $name . ': the revocation must wait for the write.');
+            $this->assertContains($key, \local_kbacompany_office_incoming_hook_lock_factory::$refused);
+            $this->assertSame($acl, [$DB->count_records('local_kbacompany_aclassign', ['companyuuid' => $c]),
+                $DB->count_records('local_kbacompany_aclgrant', ['companyuuid' => $c])], $name . ': no partial revocation.');
+            $this->assertTrue(is_array($result) ? isset($result['number']) : $result === 2, $name . ': the write committed.');
+            // Once the write has committed the revocation goes through and takes effect.
+            $this->unhook();
+            \local_kbacompany_office_incoming_hook_lock_factory::$maxtimeout = null;
+            $set(false);
+            $this->assertFalse(incoming::rights($c, $user)[$right], $name);
+            $set(true);
+        }
+    }
+
+    public function test_p1_role_or_grant_revoked_just_before_the_acl_lock_excludes_the_write(): void {
+        $s = $this->scenario();
+        $c = $s['a']['uuid'];
+        foreach ($this->acl_cases($s) as $name => [$set, $write, $user, $right, $code]) {
+            $uuid = incoming::create($c, $s['aa'], \core\uuid::generate(), $this->data('ACL before ' . $name));
+            $before = $this->snapshot($c, $uuid);
+            // The membership lock is the last wait before the ACL lock and the re-check.
+            $this->hook('member:', function() use ($set) { $set(false); });
+            $this->expect_error($code, function() use ($write, $uuid) { $write($uuid); });
+            $this->assert_hook_fired('member:');
+            $this->assertSame($before, $this->snapshot($c, $uuid), $name . ': a completed revocation must exclude the write.');
+            $this->unhook();
+            $set(true);
+            $write($uuid);   // Positive control.
         }
     }
 

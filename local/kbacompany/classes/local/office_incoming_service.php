@@ -306,17 +306,20 @@ final class office_incoming_service {
      * Rights read before waiting for a card or series lock may be stale: a membership or role revocation can complete
      * while the request waits. So after every wait (the card lock, and for registration the series lock) membership
      * and the explicit rights are resolved again from the database, immediately before the first read of the card and
-     * the first write, and only these fresh rights are used. The actor's membership lock (the one taken by
-     * membership_access_service::change and employee_service) is held for the re-check and the write, so a membership
-     * revocation either completes before the re-check (and is seen) or waits for this write to commit. Role grants
-     * (access_role_service) take no lock; a role revocation committed before the re-check is seen, one committed
-     * later is ordered after this write.
+     * the first write, and only these fresh rights are used. Two locks are held from before the re-check until the
+     * write has committed: the actor's membership lock (taken by membership_access_service::change and
+     * employee_service) and the company ACL lock (taken by access_role_service::assign and ::set_grant). So any
+     * membership, role assignment or grant revocation either completed before the re-check (and is seen, the write is
+     * refused) or waits until this write has committed. Lock order is always card -> series -> member -> ACL; the
+     * revocations take only their own one of the last two, so no cycle is possible.
      */
     private static function with_authority(string $companyuuid, int $actor, callable $callback) {
         return self::with_lock('member:' . sha1($companyuuid . "\n" . $actor),
             static function() use ($companyuuid, $actor, $callback) {
-                company_context_service::context($companyuuid, $actor);
-                return $callback(self::rights($companyuuid, $actor));
+                return access_role_service::with_acl_lock($companyuuid, static function() use ($companyuuid, $actor, $callback) {
+                    company_context_service::context($companyuuid, $actor);
+                    return $callback(self::rights($companyuuid, $actor));
+                });
             });
     }
 

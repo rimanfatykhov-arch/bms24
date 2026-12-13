@@ -230,7 +230,7 @@ class Preservation(unittest.TestCase):
                                                                 r5c,officein=r5c.split(OFFICEIN_MARKER)
                                                                 self.assertEqual(OFFICEIN_BEFORE[lang],hashlib.sha256(raw.split(OFFICEIN_MARKER)[0]).hexdigest())
                                                                 inkeys=keys(officein)
-                                                                self.assertEqual(115,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
+                                                                self.assertEqual(116,len(inkeys));self.assertEqual(len(inkeys),len(set(inkeys)))
                                                                 self.assertTrue(all(k.startswith((b'officein_',b'privacy:metadata:officeincoming')) for k in inkeys))
                                                                 self.assertFalse(set(inkeys)&set(keys(raw.split(OFFICEIN_MARKER)[0])))
                                                             self.assertEqual(R5C_KEYS,keys(r5c))

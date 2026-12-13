@@ -10384,6 +10384,7 @@ $string['officein_err_denied'] = 'You do not have the right for this action in t
 $string['officein_err_state'] = 'This action is not possible in the current status of the card.';
 $string['officein_err_conflict'] = 'The card has been changed by someone else. Open it again and repeat the action.';
 $string['officein_err_lock'] = 'The register is busy. Repeat the action in a few seconds.';
+$string['officein_err_acllock'] = 'Access rights are being changed by another action. Repeat in a few seconds.';
 $string['officein_err_key'] = 'The form is outdated. Open it again.';
 $string['officein_err_subject'] = 'Enter the subject (up to 255 characters).';
 $string['officein_err_correspondent'] = 'Enter the correspondent (up to 255 characters).';
