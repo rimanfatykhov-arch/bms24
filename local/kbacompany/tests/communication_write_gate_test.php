@@ -3,6 +3,7 @@ namespace local_kbacompany;
 
 defined('MOODLE_INTERNAL') || die();
 
+use local_kbacompany\local\access_role_service;
 use local_kbacompany\local\battle_plan_discussion_service;
 use local_kbacompany\local\battle_plan_service;
 use local_kbacompany\local\communication_service;
@@ -133,6 +134,86 @@ final class communication_write_gate_test extends \advanced_testcase {
         $this->assert_cannot_post($company, $peer, $thread, static function() use ($company, $peer, $task): void {
             task_service::post_discussion_message($company, $peer, $task, 'After delete');
         });
+    }
+
+    /** Simulate a change completed by the previous holder of this company's gate. */
+    private function while_waiting(string $company, callable $change, callable $write, string $error): void {
+        global $CFG, $DB;
+        $before = $DB->count_records(access_role_service::AUDIT_TABLE, ['companyuuid' => $company]);
+        $factory = $CFG->lock_factory ?? null;
+        $CFG->lock_factory = role_gate_test_factory::class;
+        role_gate_test_factory::$pending = [communication_write_gate::lock_key($company) => $change];
+        try {
+            $write();
+            $this->fail('Stale authorization allowed a role write');
+        } catch (\moodle_exception $e) {
+            $this->assertSame($error, $e->errorcode);
+            $this->assertSame([], role_gate_test_factory::$pending);
+        } finally {
+            role_gate_test_factory::$pending = [];
+            if ($factory === null) {
+                unset($CFG->lock_factory);
+            } else {
+                $CFG->lock_factory = $factory;
+            }
+        }
+        $this->assertFalse(communication_write_gate::is_held($company));
+        $this->assertSame($before, $DB->count_records(access_role_service::AUDIT_TABLE, ['companyuuid' => $company]));
+    }
+
+    public function test_role_writers_recheck_actor_after_waiting(): void {
+        global $DB;
+        $f = $this->fixture();
+        $this->setAdminUser();
+        $company = $f['company'];
+        $admin = $f['admin'];
+        $user = (int)$f['peer']->id;
+        $role = access_role_service::create_role($company, $admin, 'Gate test', '');
+        $deny = ['companyuuid' => $company, 'userid' => $admin];
+        $revoke = static function() use ($DB, $deny) {
+            $DB->insert_record('local_kbacompany_revoke', (object)$deny);
+        };
+        $assign = static function() use ($company, $admin, $role, $user) {
+            access_role_service::assign($company, $admin, $role, $user, true);
+        };
+        $grant = static function() use ($company, $admin, $role) {
+            access_role_service::set_grant($company, $admin, $role, 'task', 'edit', true);
+        };
+        foreach ([$grant, $assign] as $write) {
+            $this->while_waiting($company, $revoke, $write, 'companynotavailable');
+            $DB->delete_records('local_kbacompany_revoke', $deny);
+        }
+        $this->assertFalse($DB->record_exists(access_role_service::GRANT_TABLE, ['roleid' => $role]));
+        $this->assertFalse($DB->record_exists(access_role_service::ASSIGN_TABLE, ['roleid' => $role]));
+    }
+
+    public function test_role_assignment_rechecks_recipient_but_removal_remains_possible(): void {
+        global $DB;
+        $f = $this->fixture();
+        $this->setAdminUser();
+        $company = $f['company'];
+        $admin = $f['admin'];
+        $user = (int)$f['peer']->id;
+        $role = access_role_service::create_role($company, $admin, 'Receiver test', '');
+        $assign = static function() use ($company, $admin, $role, $user) {
+            access_role_service::assign($company, $admin, $role, $user, true);
+        };
+        $deny = ['companyuuid' => $company, 'userid' => $user];
+        $this->while_waiting($company, static function() use ($DB, $deny) {
+            $DB->insert_record('local_kbacompany_revoke', (object)$deny);
+        }, $assign, 'companynotavailable');
+        $DB->delete_records('local_kbacompany_revoke', $deny);
+        $suspend = static function() use ($DB, $user) {
+            $DB->set_field('user', 'suspended', 1, ['id' => $user]);
+        };
+        $this->while_waiting($company, $suspend, $assign, 'invalidparameter');
+        $this->assertFalse($DB->record_exists(access_role_service::ASSIGN_TABLE, ['roleid' => $role]));
+        $DB->set_field('user', 'suspended', 0, ['id' => $user]);
+        $assign();
+        $this->assertTrue($DB->record_exists(access_role_service::ASSIGN_TABLE, ['roleid' => $role]));
+        $suspend();
+        access_role_service::assign($company, $admin, $role, $user, false);
+        $this->assertFalse($DB->record_exists(access_role_service::ASSIGN_TABLE, ['roleid' => $role]));
     }
 
     public function test_n28_failed_acl_writer_releases_the_gate_and_changes_nothing(): void {
@@ -384,5 +465,25 @@ final class communication_write_gate_test extends \advanced_testcase {
             ['messageuuid' => $literal, 'userid' => $peer, 'kind' => 'message']));
         $this->assertFalse($DB->record_exists('local_kbacompany_commnotif',
             ['messageuuid' => $literal, 'kind' => 'mention']));
+    }
+}
+
+/** Test-only one-shot change at lock handoff. No timing assumptions or extra processes. */
+final class role_gate_test_factory extends \core\lock\db_record_lock_factory {
+    public static $pending = [];
+
+    public function get_lock($resource, $timeout, $maxlifetime = 86400) {
+        $lock = parent::get_lock($resource, $timeout, $maxlifetime);
+        if ($lock && isset(self::$pending[$resource])) {
+            $change = self::$pending[$resource];
+            unset(self::$pending[$resource]);
+            try {
+                $change();
+            } catch (\Throwable $e) {
+                $lock->release();
+                throw $e;
+            }
+        }
+        return $lock;
     }
 }

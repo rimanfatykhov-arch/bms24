@@ -131,6 +131,20 @@ class CommunicationWriteGateProtocolTest(unittest.TestCase):
             self.assertLess(text.index('allow_commit'), text.index('$tx->rollback($e)'), fn)
             self.assertLess(text.index('$tx->rollback($e)'), text.index('$gate->release()'), fn)
 
+    def test_n28_role_writers_recheck_current_access_before_writing(self):
+        source = read('access_role_service.php')
+        for fn in ('assign', 'set_grant'):
+            text = body(source, fn)
+            locked = text[text.index(GATE):text.index('start_delegated_transaction')]
+            self.assertIn('self::require_current_role_admin(', locked, fn)
+            if fn == 'assign':
+                self.assertIn('self::is_company_member(', locked)
+                self.assertIn('membership_access_service::require_access(', locked)
+                self.assertIn("'suspended' => 0", locked)
+        admin = body(source, 'require_current_role_admin')
+        self.assertIn('self::require_administrator(', admin)
+        self.assertIn('self::own_role(', admin)
+
     def test_n28_meeting_participant_is_rechecked_under_the_gate(self):
         text = body(read('meeting_service.php'), 'add_participant')
         gate = text.index(GATE)
