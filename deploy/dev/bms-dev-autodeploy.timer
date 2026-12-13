@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly DEV pilot autodeploy (after the DEV DB dump window)
+
+[Timer]
+# 23:00 UTC. Persistent catches up after power loss.
+OnCalendar=*-*-* 23:00:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
