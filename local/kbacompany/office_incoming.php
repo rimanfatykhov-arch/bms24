@@ -41,6 +41,7 @@ $cardparam = optional_param('card', '', PARAM_ALPHANUMEXT);
 $view = optional_param('view', '', PARAM_ALPHA);
 $error = null;
 $values = null;
+$formlockversion = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_sesskey();
@@ -60,8 +61,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $cardparam = $card;
         if ($operation === 'save') {
-            $values = $data;
-            incoming::save($uuid, $actor, $card, $lockversion, $data, optional_param('reason', '', PARAM_TEXT));
+            // A failed save re-renders the submitted fields with the lockversion they were based on (#196 p.2).
+            $values = $data + ['reason' => optional_param('reason', '', PARAM_TEXT)];
+            $formlockversion = $lockversion;
+            incoming::save($uuid, $actor, $card, $lockversion, $data, $values['reason']);
             redirect(incoming::url($uuid, ['card' => $card]), get_string('officein_saved', 'local_kbacompany'));
         } else if ($operation === 'register') {
             $result = incoming::register($uuid, $actor, $card, $lockversion, required_param('registerkey', PARAM_ALPHANUMEXT));
@@ -98,7 +101,7 @@ if ($cardparam !== '') {
     try {
         $model = incoming::card($uuid, $actor, $cardparam);
         $recordid = incoming::record_id($uuid, $actor, $cardparam);
-        echo ui::card_page($uuid, $recordid, $model, \core\uuid::generate(), $error, $values);
+        echo ui::card_page($uuid, $recordid, $model, \core\uuid::generate(), $error, $values, $formlockversion);
     } catch (moodle_exception $e) {
         if ($e->errorcode !== 'officein_err_notfound') { throw $e; }
         echo ui::not_found($uuid);

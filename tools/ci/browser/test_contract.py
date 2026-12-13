@@ -1991,6 +1991,8 @@ class ContractTest(unittest.TestCase):
                                      'new': {'correspondent': 'CI Sender LLC (corrected)', 'reason': 'Typo in the sender name',
                                              'revision': 2}}])
         denied = page(http=200, notfound=True)
+        dates = lambda required: {'externaldate': {'type': 'date', 'max': None, 'required': False},
+                                  'receivedon': {'type': 'date', 'max': '2026-12-13', 'required': required}}
         results = [{'exit': 0, 'uuid': d, 'number': 'Вх-2026/%04d' % (i + 2), 'repeated': False, 'err': []}
                    for i, d in enumerate(drafts)]
         results.append({'exit': 0, 'uuid': drafts[0], 'number': 'Вх-2026/0002', 'repeated': True, 'err': []})
@@ -2005,12 +2007,12 @@ class ContractTest(unittest.TestCase):
                            'register_button': 0, 'double_submit_http': 200, 'count_after_double_submit': 1,
                            'journal': ['original', 'created'], 'upload_error': False,
                            'download': {'http': 200, 'disposition': 'attachment; filena', 'sha_matches': True},
-                           'server_errors': [], 'browser_events': []},
+                           'date_inputs': dates(False), 'server_errors': [], 'browser_events': []},
                 'registrar': {'list': page(list=True, rows=[card]), 'year': '2026', 'series_before': 0, 'series_after': 1,
                               'registered': page(card=card, number=number, status='registered',
                                                  journal=['registered', 'original', 'created']),
                               'repeat_http': 200, 'truth': truth, 'original_sha': 'a' * 64, 'after_correction': corrected,
-                              'server_errors': [], 'browser_events': []},
+                              'date_inputs': dates(True), 'server_errors': [], 'browser_events': []},
                 'isolation': {'MB_A': {'list': page(http=200), 'card': page(http=200), 'download_http': 404, 'download_leak': False},
                               'MB_B': {'list': page(list=True), 'card': denied, 'download_http': 404, 'download_leak': False},
                               'EB_B': {'list': page(list=True, norights=True), 'card': denied, 'download_http': 404,
@@ -2052,6 +2054,10 @@ class ContractTest(unittest.TestCase):
             (au, lambda o: o['author']['download'].update(sha_matches=False)),
             (au, lambda o: o['author']['download'].update(disposition='inline')),
             (au, lambda o: o['author'].update(journal=['created'])),
+            (au, lambda o: o['author']['date_inputs']['externaldate'].update(type='text')),
+            (au, lambda o: o['author']['date_inputs']['receivedon'].update(type='text')),
+            (au, lambda o: o['author']['date_inputs']['receivedon'].update(max=None)),
+            (au, lambda o: o['author'].pop('date_inputs')),
             (rg, lambda o: o['registrar'].update(series_after=2)),
             (rg, lambda o: o['registrar']['registered'].update(number='Вх-2026/0009')),
             (rg, lambda o: o['registrar']['registered'].update(register=1)),
@@ -2062,6 +2068,9 @@ class ContractTest(unittest.TestCase):
             (co, lambda o: o['registrar']['after_correction'].update(number='Вх-2026/0002')),
             (co, lambda o: o['registrar']['after_correction']['corrected'][0]['new'].update(reason='')),
             (co, lambda o: o['registrar']['after_correction']['corrected'][0].update(old={})),
+            (co, lambda o: o['registrar']['date_inputs']['externaldate'].update(type='text')),
+            (co, lambda o: o['registrar']['date_inputs']['receivedon'].update(type='text')),
+            (co, lambda o: o['registrar']['date_inputs']['receivedon'].update(required=False)),
             (iso, lambda o: o['isolation']['MB_A']['card'].update(card='0b1d2c3e-4f50-4a61-8b72-93a4b5c6d7e8')),
             (iso, lambda o: o['isolation']['MB_B']['list'].update(rows=['0b1d2c3e-4f50-4a61-8b72-93a4b5c6d7e8'])),
             (iso, lambda o: o['isolation']['EB_B']['card'].update(leaked=['DOC-W3 CI letter'])),

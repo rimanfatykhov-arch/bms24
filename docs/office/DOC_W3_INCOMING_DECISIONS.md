@@ -179,3 +179,18 @@ Percona.
 `tools/ci/browser/office_incoming.py` + `contract.office_incoming_checks` (8 проверок, в том числе гонка регистрации
 в параллельных процессах PHP и мобильная карточка 375 px). Обновление с опубликованной версии 2026112301 (ee0064a)
 и восстановление на MariaDB и Percona — в прогоне `pr90-disposable` (ветка `release/…`), который запускает Codex.
+
+## 9. Исправления по ревью Codex (#196, шесть замечаний)
+
+| № | Замечание | Исправление | Регрессионный тест (`office_incoming_regression_test`) |
+|---|---|---|---|
+| 1 | Права проверялись до ожидания блокировки карточки или серии | После всех ожиданий (карточка; для регистрации — и серия) членство и явные права читаются заново из БД под блокировкой членства пользователя (`member:…`, та же, что у `membership_access_service::change`); дальше используются только свежие права. Отзыв роли блокировки не берёт: отзыв, завершённый до перепроверки, виден; более поздний упорядочен после записи | `test_p1_role_revoked_while_waiting_for_series_lock_issues_no_number`, `test_p1_role_revoked_while_waiting_for_card_lock_blocks_every_write`, `test_p1_membership_revoked_while_waiting_blocks_create_save_cancel_file_and_register` (фикстура `tests/fixtures/office_incoming_hook_lock_factory.php` выполняет отзыв сразу после ожидания блокировки) |
+| 2 | После конфликта форма подставляла старые поля со свежей версией | Повторная форма хранит ту версию, которую редактировал пользователь; повторная отправка — снова конфликт. Предупреждение и ссылка «Открыть текущую версию карточки» | `test_p2_resending_a_failed_save_after_a_conflict_is_a_conflict_again` |
+| 3 | У зарегистрированной карточки можно было стереть дату поступления | Исправление без даты отклоняется (`officein_err_receivedonkept`) до любой записи; дата в будущем отклоняется как раньше; черновик без даты допустим | `test_p3_registered_card_keeps_a_valid_date_of_receipt` |
+| 4 | Поля дат рендерились как текст | Атрибуты поля имеют приоритет над `type=text`; оба поля — календари, `max` — сегодня по серверу; на форме исправления дата поступления обязательна | `test_p4_both_date_fields_are_calendars_on_new_edit_and_correct_forms`; браузер: `author.date_inputs`, `registrar.date_inputs` в `contract.office_incoming_checks` |
+| 5 | Обезличивание двух авторов с одинаковым `createkey` нарушало `create_uix` | Каждая обезличенная карточка получает `createdby = 0` и новый случайный `createkey` (ключ нужен только против двойной отправки автора) | `test_p5_anonymisation_with_an_identical_create_key_keeps_both_cards` (по одному, повторно, массово) |
+| 6 | В метаданных файлов оставался загрузивший | `{files}.userid` оригиналов и вложений очищается (по пользователю и массово); файлы учтены в контекстах и экспорте | `test_p6_anonymisation_clears_the_uploader_of_originals_and_attachments` |
+
+Схема, порядок миграций, версия плагина и переключатель (по умолчанию выключен) не менялись. Новый тест включён в
+стандартный набор PR48 (`tools/tests/moodle_acceptance.php`, MariaDB и Percona); блок строк RU/EN вырос на три ключа
+(115), цепочка хэшей обновлена.

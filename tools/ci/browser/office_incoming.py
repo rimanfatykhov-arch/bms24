@@ -3,10 +3,11 @@
 1. Office on, register off: MA gets no register on office_incoming.php; "Incoming" stays a planned (non-link) section.
 2. Register on, seeded roles. MA (company manager) without a grant: no rights, no "New" action, no link (no fallback).
 3. EA (author, create right) opens Office -> Incoming, creates a card, re-sends the same create form (double submit:
-   still one card), adds the original PDF. EA cannot register.
+   still one card), adds the original PDF. EA cannot register. Both date fields of the new-card form are calendars.
 4. MA gets the registrar role; opens EA's card, registers: number Вх-YYYY/NNNN, server time, "registered" journal entry;
    re-sends the same register form: same number, the series does not move; the stored original equals the uploaded bytes.
-5. MA corrects an attribute with a reason: a new revision and a "corrected" journal entry with the old and new values.
+5. MA corrects an attribute with a reason (both date fields are calendars, the receipt date is required): a new
+   revision and a "corrected" journal entry with the old and new values.
 6. Isolation: MB (registrar of company B) and EB never see company A's card or original (list, card link, download link);
    EA's original link works for EA; a foreign download is a 404.
 7. Concurrency: N drafts registered by parallel PHP processes (two of them on the same card): distinct, gap-free numbers,
@@ -106,6 +107,14 @@ def form_fields(page, operation):
       return d; }""", operation)
 
 
+def date_inputs(page, operation):
+    """type/max/required of both date fields of a rendered form (review #196 p.4: both must be calendars)."""
+    return page.evaluate("""op => { const f = document.querySelector('form[data-officein-form="' + op + '"]'); const out = {};
+      for (const n of ['externaldate', 'receivedon']) { const i = f && f.querySelector('input[name="' + n + '"]');
+        out[n] = i ? {type: i.type, max: i.getAttribute('max'), required: i.required} : null; }
+      return out; }""", operation)
+
+
 def resend(page, fields):
     response = page.request.post(url(), form=fields, max_redirects=5)
     return response.status
@@ -164,6 +173,7 @@ try:
         author = {'office_link': office['link'], 'landed': page.evaluate(STATE).get('list'),
                   'count_before': php('count', 'A')['count']}
         page.locator('[data-officein-new]').first.click(); page.wait_for_load_state('networkidle')
+        author['date_inputs'] = date_inputs(page, 'create')
         page.fill('#officein-subject', subject)
         page.fill('#officein-correspondent', 'CI Sender LLC')
         page.fill('#officein-externalnumber', 'CI-17/4')
@@ -208,6 +218,7 @@ try:
         registrar['original_sha'] = original_sha
         page.goto(url(card=card_uuid), wait_until='networkidle')
         page.locator('details:has(form[data-officein-form="save"]) > summary').first.click()
+        registrar['date_inputs'] = date_inputs(page, 'save')
         page.fill('#officein-correspondent', 'CI Sender LLC (corrected)')
         page.fill('#officein-reason', 'Typo in the sender name')
         page.locator('form[data-officein-form="save"] button[type="submit"]').click(); page.wait_for_load_state('networkidle')

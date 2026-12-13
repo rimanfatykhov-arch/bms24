@@ -2917,8 +2917,18 @@ def office_incoming_checks(obs, exitcode=None):
         require((m.get('new_view') or {}).get('notfound') is True, 'manager without a grant opened the new-card form')
         require(obs.get('granted') == {'create': True, 'register': True}, 'registrar role not granted to MA')
 
+    def calendars(where, inputs, year, required):
+        inputs = inputs or {}
+        ext, rec = inputs.get('externaldate') or {}, inputs.get('receivedon') or {}
+        require(ext.get('type') == 'date' and rec.get('type') == 'date',
+                '%s: both date fields must be calendars: %r' % (where, inputs))
+        require(isinstance(rec.get('max'), str) and rec['max'].startswith(year + '-') and len(rec['max']) == 10,
+                '%s: the receipt date must be limited by the server date: %r' % (where, rec.get('max')))
+        require(rec.get('required') is required, '%s: receipt date required=%r expected %r' % (where, rec.get('required'), required))
+
     def author_creates():
-        author, _, _, _ = run()
+        author, reg, _, _ = run()
+        calendars('new card form', author.get('date_inputs'), reg.get('year'), False)
         require(author.get('office_link') == 1 and author.get('landed') is True,
                 'the Office menu must link "Incoming" for the author and open the register')
         require(author.get('status') == 'received' and author.get('register_button') == 0,
@@ -2952,6 +2962,7 @@ def office_incoming_checks(obs, exitcode=None):
 
     def correction():
         _, reg, number, _ = run()
+        calendars('correction form', reg.get('date_inputs'), reg.get('year'), True)
         before, after = reg.get('truth') or {}, reg.get('after_correction') or {}
         require(after.get('status') == 'registered' and after.get('number') == number, 'correction changed the number or status')
         require(isinstance(before.get('revision'), int) and after.get('revision') == before['revision'] + 1,

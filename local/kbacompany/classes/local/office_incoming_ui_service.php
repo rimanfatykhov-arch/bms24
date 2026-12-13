@@ -48,12 +48,13 @@ final class office_incoming_ui_service {
     }
 
     private static function input(string $name, string $value, array $attrs = []): string {
-        return html_writer::empty_tag('input', ['type' => 'text', 'name' => $name, 'id' => 'officein-' . $name,
-            'value' => $value, 'class' => 'form-control'] + $attrs);
+        // The field's own attributes come first so that type="date" is not overridden by the text default (#196 p.4).
+        return html_writer::empty_tag('input', $attrs + ['type' => 'text', 'name' => $name, 'id' => 'officein-' . $name,
+            'value' => $value, 'class' => 'form-control']);
     }
 
     /** The metadata fields shared by the new card, the draft edit and the correction forms. */
-    private static function metadata_fields(array $values): string {
+    private static function metadata_fields(array $values, bool $receivedonrequired = false): string {
         $channels = '';
         foreach (office_incoming_service::CHANNELS as $channel) {
             $channels .= html_writer::tag('option', s(self::str('channel_' . $channel)),
@@ -71,7 +72,8 @@ final class office_incoming_ui_service {
                 self::input('externaldate', (string)($values['externaldate'] ?? ''), ['type' => 'date'])) .
             self::field('receivedon', self::str('field_receivedon'),
                 self::input('receivedon', (string)($values['receivedon'] ?? ''), ['type' => 'date',
-                    'max' => (new \DateTimeImmutable('now', \core_date::get_server_timezone_object()))->format('Y-m-d')])) .
+                    'max' => (new \DateTimeImmutable('now', \core_date::get_server_timezone_object()))->format('Y-m-d'),
+                    'required' => $receivedonrequired ? 'required' : null]), $receivedonrequired) .
             self::field('channel', self::str('field_channel'), html_writer::tag('select', $channels,
                 ['name' => 'channel', 'id' => 'officein-channel', 'class' => 'form-control'])) .
             self::field('summary', self::str('field_summary'), html_writer::tag('textarea',
@@ -184,8 +186,13 @@ final class office_incoming_ui_service {
             html_writer::tag('span', s(display_size($file['bytes'])), ['class' => 'bms24-ws-meta']);
     }
 
+    /**
+     * Card page. After a failed save, $values are the submitted fields and $formlockversion the lockversion the user
+     * edited; the form keeps that version so that re-sending stale fields is a conflict again, never a silent
+     * overwrite of a newer revision (#196 p.2). The user reloads the card to edit the current data.
+     */
     public static function card_page(string $uuid, int $recordid, array $card, string $registerkey, ?string $error,
-            ?array $values): string {
+            ?array $values, ?int $formlockversion = null): string {
         $url = office_incoming_service::url($uuid, ['card' => $card['uuid']]);
         $d = $card['data'];
         $title = $card['regnumber'] ?? self::str('nonumber');
@@ -265,16 +272,22 @@ final class office_incoming_ui_service {
         }
         if ($card['can']['edit'] || $card['can']['correct']) {
             $correct = $card['can']['correct'];
-            $body = self::metadata_fields($values ?? $d);
+            $saveversion = ($values !== null && $formlockversion !== null) ? $formlockversion : (int)$card['lockversion'];
+            $body = '';
+            if ($saveversion !== (int)$card['lockversion']) {
+                $body .= html_writer::div(s(self::str('staleform')) . ' ' . html_writer::link($url, s(self::str('reloadcard')),
+                    ['data-officein-reload' => '1']), 'alert alert-warning', ['data-officein-stale' => '1', 'role' => 'alert']);
+            }
+            $body .= self::metadata_fields($values ?? $d, $correct);
             if ($correct) {
-                $body .= self::field('reason', self::str('field_reason'), html_writer::tag('textarea', '',
+                $body .= self::field('reason', self::str('field_reason'), html_writer::tag('textarea', s((string)($values['reason'] ?? '')),
                     ['name' => 'reason', 'id' => 'officein-reason', 'rows' => 2, 'maxlength' => 1000,
                      'required' => 'required', 'class' => 'form-control']), true);
             }
             $body .= html_writer::tag('button', s(self::str($correct ? 'correct' : 'save')),
                 ['type' => 'submit', 'class' => 'btn btn-outline-primary']);
             $actions .= html_writer::tag('details', html_writer::tag('summary', s(self::str($correct ? 'correct' : 'edit'))) .
-                self::form($url, 'save', $body, ['card' => $card['uuid'], 'lockversion' => $card['lockversion']],
+                self::form($url, 'save', $body, ['card' => $card['uuid'], 'lockversion' => $saveversion],
                     ['class' => 'bms-officein-form']), ['class' => 'bms-officein-details', 'open' => $values !== null ? 'open' : null]);
         }
         if ($card['can']['cancel']) {

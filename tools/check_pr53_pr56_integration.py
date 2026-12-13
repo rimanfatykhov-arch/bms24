@@ -163,10 +163,11 @@ def check(root=ROOT):
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
-    # DOC-W3 incoming register (owner decisions 27.11.2026, #196): officein_* RU/EN block after the R5c #176 block.
+    # DOC-W3 incoming register (owner decisions 27.11.2026, #196): officein_* RU/EN block after the R5c #176 block
+    # (115 keys incl. the three added by the #196 review fixes).
     # See docs/reconcile/office-incoming-doc-w3-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '513664e683e0d40c799c9ba11047267366426c01969dc10e1330bd89b4136149'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '437113a25efbd5f495eee56a9b2ac21fad4b2b0b007bc6c635163f63c26ca68a'
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'a8ece363dce6534981645a54fe011b2076156fb877eea839b9ff3ede77c1ee43'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '3e8aa73e468c561ee65d524d8c92d3c6dc89a4fef978365bf76f5f0affe55972'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():

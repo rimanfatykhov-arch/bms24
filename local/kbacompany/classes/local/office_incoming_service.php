@@ -300,6 +300,26 @@ final class office_incoming_service {
         }
     }
 
+    /**
+     * Run a write with the actor's authority read again and held stable until the write commits (review #196 p.1).
+     *
+     * Rights read before waiting for a card or series lock may be stale: a membership or role revocation can complete
+     * while the request waits. So after every wait (the card lock, and for registration the series lock) membership
+     * and the explicit rights are resolved again from the database, immediately before the first read of the card and
+     * the first write, and only these fresh rights are used. The actor's membership lock (the one taken by
+     * membership_access_service::change and employee_service) is held for the re-check and the write, so a membership
+     * revocation either completes before the re-check (and is seen) or waits for this write to commit. Role grants
+     * (access_role_service) take no lock; a role revocation committed before the re-check is seen, one committed
+     * later is ordered after this write.
+     */
+    private static function with_authority(string $companyuuid, int $actor, callable $callback) {
+        return self::with_lock('member:' . sha1($companyuuid . "\n" . $actor),
+            static function() use ($companyuuid, $actor, $callback) {
+                company_context_service::context($companyuuid, $actor);
+                return $callback(self::rights($companyuuid, $actor));
+            });
+    }
+
     /** Re-read the card under its lock and check the expected lockversion (optimistic concurrency). */
     private static function locked_card(string $companyuuid, int $actor, array $rights, string $uuid, ?int $expected): \stdClass {
         $row = self::readable($companyuuid, $actor, $rights, $uuid);
@@ -328,30 +348,39 @@ final class office_incoming_service {
 
     /** Create a draft card. Repeating the same create key returns the same card. */
     public static function create(string $companyuuid, int $actor, string $createkey, array $data): string {
-        global $DB;
         [$companyuuid, $rights] = self::begin($companyuuid, $actor);
         if (!$rights['create']) { self::fail('denied'); }
         $createkey = self::key_or_fail($createkey);
         $clean = self::clean($data);
         return self::with_lock('officein:create:' . $companyuuid . ':' . $actor . ':' . $createkey,
-            static function() use ($DB, $companyuuid, $actor, $createkey, $clean): string {
-                $existing = $DB->get_field('local_kbacompany_offrec', 'uuid',
-                    ['companyuuid' => $companyuuid, 'createdby' => $actor, 'createkey' => $createkey]);
-                if ($existing) { return (string)$existing; }
-                $now = time();
-                $uuid = \core\uuid::generate();
-                $tx = $DB->start_delegated_transaction();
-                $DB->insert_record('local_kbacompany_offrec', (object)[
-                    'companyuuid' => $companyuuid, 'uuid' => $uuid, 'direction' => 'incoming', 'kind' => 'letter',
-                    'subject' => $clean['subject'], 'status' => 'received', 'currentrev' => 1, 'lockversion' => 0,
-                    'createkey' => $createkey, 'receivedon' => $clean['receivedon'], 'registeredby' => 0,
-                    'cancelledby' => 0, 'createdby' => $actor, 'timecreated' => $now, 'timemodified' => $now,
-                ]);
-                self::insert_revision($companyuuid, $uuid, 1, $clean, null, $actor);
-                self::log($companyuuid, $uuid, $actor, 'created', null, $clean);
-                $tx->allow_commit();
-                return $uuid;
+            static function() use ($companyuuid, $actor, $createkey, $clean): string {
+                return self::with_authority($companyuuid, $actor,
+                    static function(array $rights) use ($companyuuid, $actor, $createkey, $clean): string {
+                        if (!$rights['create']) { self::fail('denied'); }
+                        return self::insert_draft($companyuuid, $actor, $createkey, $clean);
+                    });
             });
+    }
+
+    /** The create step proper; runs under the create-key lock and the actor's current authority. */
+    private static function insert_draft(string $companyuuid, int $actor, string $createkey, array $clean): string {
+        global $DB;
+        $existing = $DB->get_field('local_kbacompany_offrec', 'uuid',
+            ['companyuuid' => $companyuuid, 'createdby' => $actor, 'createkey' => $createkey]);
+        if ($existing) { return (string)$existing; }
+        $now = time();
+        $uuid = \core\uuid::generate();
+        $tx = $DB->start_delegated_transaction();
+        $DB->insert_record('local_kbacompany_offrec', (object)[
+            'companyuuid' => $companyuuid, 'uuid' => $uuid, 'direction' => 'incoming', 'kind' => 'letter',
+            'subject' => $clean['subject'], 'status' => 'received', 'currentrev' => 1, 'lockversion' => 0,
+            'createkey' => $createkey, 'receivedon' => $clean['receivedon'], 'registeredby' => 0,
+            'cancelledby' => 0, 'createdby' => $actor, 'timecreated' => $now, 'timemodified' => $now,
+        ]);
+        self::insert_revision($companyuuid, $uuid, 1, $clean, null, $actor);
+        self::log($companyuuid, $uuid, $actor, 'created', null, $clean);
+        $tx->allow_commit();
+        return $uuid;
     }
 
     private static function insert_revision(string $companyuuid, string $uuid, int $revision, array $clean,
@@ -373,49 +402,61 @@ final class office_incoming_service {
      */
     public static function save(string $companyuuid, int $actor, string $uuid, int $lockversion, array $data,
             string $reason = ''): int {
-        global $DB;
         [$companyuuid, $rights] = self::begin($companyuuid, $actor);
         $clean = self::clean($data);
         $reason = trim($reason);
         if (\core_text::strlen($reason) > 1000) { self::fail('reason'); }
         return self::with_lock('officein:rec:' . $companyuuid . ':' . strtolower($uuid),
-            static function() use ($DB, $companyuuid, $actor, $rights, $uuid, $lockversion, $clean, $reason): int {
-                $row = self::locked_card($companyuuid, $actor, $rights, $uuid, $lockversion);
-                $status = (string)$row->status;
-                if ($status === 'received') {
-                    if (!$rights['register'] && !((int)$row->createdby === $actor && $rights['create'])) { self::fail('denied'); }
-                } else if ($status === 'registered') {
-                    if (!$rights['register']) { self::fail('denied'); }
-                    if ($reason === '') { self::fail('reasonrequired'); }
-                } else {
-                    self::fail('state');
-                }
-                $current = self::current_revision($row);
-                $old = [];
-                foreach (self::FIELDS as $field) { $old[$field] = $current->$field === null ? null : (string)$current->$field; }
-                if (self::content_hash($clean) === (string)$current->contenthash) { return (int)$row->currentrev; }
-                $tx = $DB->start_delegated_transaction();
-                $next = (int)$row->currentrev + 1;
-                self::insert_revision($companyuuid, $row->uuid, $next, $clean, $reason === '' ? null : $reason, $actor);
-                self::bump($row, ['currentrev' => $next, 'subject' => $clean['subject'], 'receivedon' => $clean['receivedon']]);
-                $diffold = $diffnew = [];
-                foreach (self::FIELDS as $field) {
-                    if (($old[$field] ?? null) !== ($clean[$field] ?? null)) {
-                        $diffold[$field] = $old[$field];
-                        $diffnew[$field] = $clean[$field];
-                    }
-                }
-                if ($status === 'registered') {
-                    $diffnew['reason'] = $reason;
-                    $diffnew['revision'] = $next;
-                    self::log($companyuuid, $row->uuid, $actor, 'corrected', $diffold, $diffnew);
-                } else {
-                    $diffnew['revision'] = $next;
-                    self::log($companyuuid, $row->uuid, $actor, 'updated', $diffold, $diffnew);
-                }
-                $tx->allow_commit();
-                return $next;
+            static function() use ($companyuuid, $actor, $uuid, $lockversion, $clean, $reason): int {
+                return self::with_authority($companyuuid, $actor,
+                    static function(array $rights) use ($companyuuid, $actor, $uuid, $lockversion, $clean, $reason): int {
+                        return self::save_locked($companyuuid, $actor, $rights, $uuid, $lockversion, $clean, $reason);
+                    });
             });
+    }
+
+    /** The save step proper; runs under the card lock and the actor's current authority. */
+    private static function save_locked(string $companyuuid, int $actor, array $rights, string $uuid, int $lockversion,
+            array $clean, string $reason): int {
+        global $DB;
+        $row = self::locked_card($companyuuid, $actor, $rights, $uuid, $lockversion);
+        $status = (string)$row->status;
+        if ($status === 'received') {
+            if (!$rights['register'] && !((int)$row->createdby === $actor && $rights['create'])) { self::fail('denied'); }
+        } else if ($status === 'registered') {
+            if (!$rights['register']) { self::fail('denied'); }
+            if ($reason === '') { self::fail('reasonrequired'); }
+            // Review #196 p.3: the receipt date is required for registration, so a correction cannot erase it.
+            // A future date is already refused by clean(). Nothing is written before these checks.
+            if ($clean['receivedon'] === null) { self::fail('receivedonkept'); }
+        } else {
+            self::fail('state');
+        }
+        $current = self::current_revision($row);
+        $old = [];
+        foreach (self::FIELDS as $field) { $old[$field] = $current->$field === null ? null : (string)$current->$field; }
+        if (self::content_hash($clean) === (string)$current->contenthash) { return (int)$row->currentrev; }
+        $tx = $DB->start_delegated_transaction();
+        $next = (int)$row->currentrev + 1;
+        self::insert_revision($companyuuid, $row->uuid, $next, $clean, $reason === '' ? null : $reason, $actor);
+        self::bump($row, ['currentrev' => $next, 'subject' => $clean['subject'], 'receivedon' => $clean['receivedon']]);
+        $diffold = $diffnew = [];
+        foreach (self::FIELDS as $field) {
+            if (($old[$field] ?? null) !== ($clean[$field] ?? null)) {
+                $diffold[$field] = $old[$field];
+                $diffnew[$field] = $clean[$field];
+            }
+        }
+        if ($status === 'registered') {
+            $diffnew['reason'] = $reason;
+            $diffnew['revision'] = $next;
+            self::log($companyuuid, $row->uuid, $actor, 'corrected', $diffold, $diffnew);
+        } else {
+            $diffnew['revision'] = $next;
+            self::log($companyuuid, $row->uuid, $actor, 'updated', $diffold, $diffnew);
+        }
+        $tx->allow_commit();
+        return $next;
     }
 
     /**
@@ -424,78 +465,101 @@ final class office_incoming_service {
      */
     public static function register(string $companyuuid, int $actor, string $uuid, int $lockversion,
             string $registerkey): array {
-        global $DB;
         [$companyuuid, $rights] = self::begin($companyuuid, $actor);
         if (!$rights['register']) { self::fail('denied'); }
         $registerkey = self::key_or_fail($registerkey);
         return self::with_lock('officein:rec:' . $companyuuid . ':' . strtolower($uuid),
-            static function() use ($DB, $companyuuid, $actor, $rights, $uuid, $lockversion, $registerkey): array {
-                $row = self::readable($companyuuid, $actor, $rights, $uuid);
-                if ((string)$row->status === 'registered') {
-                    return ['number' => (string)$row->regnumber, 'repeated' => true];
-                }
-                if ((string)$row->status !== 'received') { self::fail('state'); }
-                if ((int)$row->lockversion !== $lockversion) { self::fail('conflict'); }
-                $rev = self::current_revision($row);
-                if ($rev->receivedon === null || (string)$rev->receivedon === '') { self::fail('receivedonrequired'); }
+            static function() use ($companyuuid, $actor, $uuid, $lockversion, $registerkey): array {
                 $now = time();
                 $period = (new \DateTimeImmutable('@' . $now))->setTimezone(\core_date::get_server_timezone_object())->format('Y');
+                // Review #196 p.1: every wait (card lock, series lock) comes before the authority re-check, so a
+                // revocation that completes while this request waits for the series is seen before a number is issued.
                 return self::with_lock('officein:series:' . $companyuuid . ':' . self::SERIES . ':' . $period,
-                    static function() use ($DB, $companyuuid, $actor, $row, $registerkey, $period, $now): array {
-                        $tx = $DB->start_delegated_transaction();
-                        $series = $DB->get_record('local_kbacompany_offseries',
-                            ['companyuuid' => $companyuuid, 'code' => self::SERIES, 'period' => $period]);
-                        if (!$series) {
-                            $series = (object)['companyuuid' => $companyuuid, 'uuid' => \core\uuid::generate(),
-                                'code' => self::SERIES, 'period' => $period, 'prefix' => self::PREFIX, 'lastseq' => 0,
-                                'lockversion' => 0, 'timecreated' => $now, 'timemodified' => $now];
-                            $series->id = $DB->insert_record('local_kbacompany_offseries', $series);
-                        }
-                        $seq = (int)$series->lastseq + 1;
-                        $DB->execute('UPDATE {local_kbacompany_offseries} SET lastseq = :seq, lockversion = lockversion + 1,
-                                timemodified = :now WHERE id = :id AND companyuuid = :c AND lastseq = :old',
-                            ['seq' => $seq, 'now' => $now, 'id' => (int)$series->id, 'c' => $companyuuid,
-                             'old' => (int)$series->lastseq]);
-                        if ((int)$DB->get_field('local_kbacompany_offseries', 'lastseq', ['id' => (int)$series->id]) !== $seq) {
-                            self::fail('lock');
-                        }
-                        $number = sprintf('%s-%s/%04d', (string)$series->prefix, $period, $seq);
-                        self::bump($row, ['status' => 'registered', 'seriesuuid' => (string)$series->uuid,
-                            'regperiod' => $period, 'regseq' => $seq, 'regnumber' => $number, 'registeredat' => $now,
-                            'registeredby' => $actor, 'registerkey' => $registerkey]);
-                        self::log($companyuuid, $row->uuid, $actor, 'registered', ['status' => 'received'],
-                            ['status' => 'registered', 'number' => $number, 'registeredat' => $now]);
-                        $tx->allow_commit();
-                        return ['number' => $number, 'repeated' => false];
+                    static function() use ($companyuuid, $actor, $uuid, $lockversion, $registerkey, $period, $now): array {
+                        return self::with_authority($companyuuid, $actor,
+                            static function(array $rights) use ($companyuuid, $actor, $uuid, $lockversion, $registerkey,
+                                    $period, $now): array {
+                                return self::register_locked($companyuuid, $actor, $rights, $uuid, $lockversion,
+                                    $registerkey, $period, $now);
+                            });
                     });
             });
     }
 
+    /** The registration step proper; runs under the card and series locks and the actor's current authority. */
+    private static function register_locked(string $companyuuid, int $actor, array $rights, string $uuid, int $lockversion,
+            string $registerkey, string $period, int $now): array {
+        global $DB;
+        if (!$rights['register']) { self::fail('denied'); }
+        $row = self::readable($companyuuid, $actor, $rights, $uuid);
+        if ((string)$row->status === 'registered') {
+            return ['number' => (string)$row->regnumber, 'repeated' => true];
+        }
+        if ((string)$row->status !== 'received') { self::fail('state'); }
+        if ((int)$row->lockversion !== $lockversion) { self::fail('conflict'); }
+        $rev = self::current_revision($row);
+        if ($rev->receivedon === null || (string)$rev->receivedon === '') { self::fail('receivedonrequired'); }
+        $tx = $DB->start_delegated_transaction();
+        $series = $DB->get_record('local_kbacompany_offseries',
+            ['companyuuid' => $companyuuid, 'code' => self::SERIES, 'period' => $period]);
+        if (!$series) {
+            $series = (object)['companyuuid' => $companyuuid, 'uuid' => \core\uuid::generate(),
+                'code' => self::SERIES, 'period' => $period, 'prefix' => self::PREFIX, 'lastseq' => 0,
+                'lockversion' => 0, 'timecreated' => $now, 'timemodified' => $now];
+            $series->id = $DB->insert_record('local_kbacompany_offseries', $series);
+        }
+        $seq = (int)$series->lastseq + 1;
+        $DB->execute('UPDATE {local_kbacompany_offseries} SET lastseq = :seq, lockversion = lockversion + 1,
+                timemodified = :now WHERE id = :id AND companyuuid = :c AND lastseq = :old',
+            ['seq' => $seq, 'now' => $now, 'id' => (int)$series->id, 'c' => $companyuuid,
+             'old' => (int)$series->lastseq]);
+        if ((int)$DB->get_field('local_kbacompany_offseries', 'lastseq', ['id' => (int)$series->id]) !== $seq) {
+            self::fail('lock');
+        }
+        $number = sprintf('%s-%s/%04d', (string)$series->prefix, $period, $seq);
+        self::bump($row, ['status' => 'registered', 'seriesuuid' => (string)$series->uuid,
+            'regperiod' => $period, 'regseq' => $seq, 'regnumber' => $number, 'registeredat' => $now,
+            'registeredby' => $actor, 'registerkey' => $registerkey]);
+        self::log($companyuuid, $row->uuid, $actor, 'registered', ['status' => 'received'],
+            ['status' => 'registered', 'number' => $number, 'registeredat' => $now]);
+        $tx->allow_commit();
+        return ['number' => $number, 'repeated' => false];
+    }
+
     /** Cancel: a draft by its author or a registrar (reason optional); a registered card by a registrar with a reason. */
     public static function cancel(string $companyuuid, int $actor, string $uuid, int $lockversion, string $reason): void {
-        global $DB;
-        [$companyuuid, $rights] = self::begin($companyuuid, $actor);
+        [$companyuuid] = self::begin($companyuuid, $actor);
         $reason = trim($reason);
         if (\core_text::strlen($reason) > 1000) { self::fail('reason'); }
         self::with_lock('officein:rec:' . $companyuuid . ':' . strtolower($uuid),
-            static function() use ($DB, $companyuuid, $actor, $rights, $uuid, $lockversion, $reason): void {
-                $row = self::locked_card($companyuuid, $actor, $rights, $uuid, $lockversion);
-                $status = (string)$row->status;
-                if ($status === 'received') {
-                    if (!$rights['register'] && !((int)$row->createdby === $actor && $rights['create'])) { self::fail('denied'); }
-                } else if ($status === 'registered') {
-                    if (!$rights['register']) { self::fail('denied'); }
-                    if ($reason === '') { self::fail('reasonrequired'); }
-                } else {
-                    self::fail('state');
-                }
-                $tx = $DB->start_delegated_transaction();
-                self::bump($row, ['status' => 'cancelled', 'cancelreason' => $reason === '' ? null : $reason,
-                    'cancelledat' => time(), 'cancelledby' => $actor]);
-                self::log($companyuuid, $row->uuid, $actor, 'cancelled', ['status' => $status],
-                    ['status' => 'cancelled', 'reason' => $reason, 'number' => $row->regnumber]);
-                $tx->allow_commit();
+            static function() use ($companyuuid, $actor, $uuid, $lockversion, $reason): void {
+                self::with_authority($companyuuid, $actor,
+                    static function(array $rights) use ($companyuuid, $actor, $uuid, $lockversion, $reason): void {
+                        self::cancel_locked($companyuuid, $actor, $rights, $uuid, $lockversion, $reason);
+                    });
             });
+    }
+
+    /** The cancel step proper; runs under the card lock and the actor's current authority. */
+    private static function cancel_locked(string $companyuuid, int $actor, array $rights, string $uuid, int $lockversion,
+            string $reason): void {
+        global $DB;
+        $row = self::locked_card($companyuuid, $actor, $rights, $uuid, $lockversion);
+        $status = (string)$row->status;
+        if ($status === 'received') {
+            if (!$rights['register'] && !((int)$row->createdby === $actor && $rights['create'])) { self::fail('denied'); }
+        } else if ($status === 'registered') {
+            if (!$rights['register']) { self::fail('denied'); }
+            if ($reason === '') { self::fail('reasonrequired'); }
+        } else {
+            self::fail('state');
+        }
+        $tx = $DB->start_delegated_transaction();
+        self::bump($row, ['status' => 'cancelled', 'cancelreason' => $reason === '' ? null : $reason,
+            'cancelledat' => time(), 'cancelledby' => $actor]);
+        self::log($companyuuid, $row->uuid, $actor, 'cancelled', ['status' => $status],
+            ['status' => 'cancelled', 'reason' => $reason, 'number' => $row->regnumber]);
+        $tx->allow_commit();
     }
 
     // ---------------------------------------------------------------- files
@@ -542,32 +606,41 @@ final class office_incoming_service {
      */
     public static function add_file(string $companyuuid, int $actor, string $uuid, int $lockversion, string $kind,
             array $upload): void {
-        global $DB;
-        [$companyuuid, $rights] = self::begin($companyuuid, $actor);
+        [$companyuuid] = self::begin($companyuuid, $actor);
         if (!in_array($kind, ['original', 'attachment'], true) || empty($upload['sha256'])) { self::fail('upload'); }
         self::with_lock('officein:rec:' . $companyuuid . ':' . strtolower($uuid),
-            static function() use ($DB, $companyuuid, $actor, $rights, $uuid, $lockversion, $kind, $upload): void {
-                $row = self::locked_card($companyuuid, $actor, $rights, $uuid, $lockversion);
-                $status = (string)$row->status;
-                $allowed = ($status === 'received' && ($rights['register'] || ((int)$row->createdby === $actor && $rights['create'])))
-                    || ($status === 'registered' && $rights['register']);
-                if (!$allowed) { self::fail($status === 'cancelled' ? 'state' : 'denied'); }
-                if ($kind === 'original' && office_upload::manifest($row->originalmanifest) !== null) { self::fail('originalset'); }
-                if ($kind === 'attachment' && count(self::attachments($row)) >= self::MAX_ATTACHMENTS) { self::fail('toomany'); }
-                $tx = $DB->start_delegated_transaction();
-                $file = self::store($row, $actor, $kind === 'original' ? 'office_original' : 'office_attachment', $upload);
-                $manifest = ['version' => 1, 'filename' => $upload['filename'], 'sha256' => $upload['sha256'],
-                    'bytes' => $upload['bytes'], 'mimetype' => $upload['mimetype'],
-                    'uploadedat' => (int)$file->get_timecreated()];
-                $changes = [];
-                if ($kind === 'original') {
-                    $changes['originalmanifest'] = json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                }
-                self::bump($row, $changes);
-                self::log($companyuuid, $row->uuid, $actor, $kind, null,
-                    ['filename' => $manifest['filename'], 'sha256' => $manifest['sha256'], 'bytes' => $manifest['bytes']]);
-                $tx->allow_commit();
+            static function() use ($companyuuid, $actor, $uuid, $lockversion, $kind, $upload): void {
+                self::with_authority($companyuuid, $actor,
+                    static function(array $rights) use ($companyuuid, $actor, $uuid, $lockversion, $kind, $upload): void {
+                        self::add_file_locked($companyuuid, $actor, $rights, $uuid, $lockversion, $kind, $upload);
+                    });
             });
+    }
+
+    /** The file step proper; runs under the card lock and the actor's current authority. */
+    private static function add_file_locked(string $companyuuid, int $actor, array $rights, string $uuid, int $lockversion,
+            string $kind, array $upload): void {
+        global $DB;
+        $row = self::locked_card($companyuuid, $actor, $rights, $uuid, $lockversion);
+        $status = (string)$row->status;
+        $allowed = ($status === 'received' && ($rights['register'] || ((int)$row->createdby === $actor && $rights['create'])))
+            || ($status === 'registered' && $rights['register']);
+        if (!$allowed) { self::fail($status === 'cancelled' ? 'state' : 'denied'); }
+        if ($kind === 'original' && office_upload::manifest($row->originalmanifest) !== null) { self::fail('originalset'); }
+        if ($kind === 'attachment' && count(self::attachments($row)) >= self::MAX_ATTACHMENTS) { self::fail('toomany'); }
+        $tx = $DB->start_delegated_transaction();
+        $file = self::store($row, $actor, $kind === 'original' ? 'office_original' : 'office_attachment', $upload);
+        $manifest = ['version' => 1, 'filename' => $upload['filename'], 'sha256' => $upload['sha256'],
+            'bytes' => $upload['bytes'], 'mimetype' => $upload['mimetype'],
+            'uploadedat' => (int)$file->get_timecreated()];
+        $changes = [];
+        if ($kind === 'original') {
+            $changes['originalmanifest'] = json_encode($manifest, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        self::bump($row, $changes);
+        self::log($companyuuid, $row->uuid, $actor, $kind, null,
+            ['filename' => $manifest['filename'], 'sha256' => $manifest['sha256'], 'bytes' => $manifest['bytes']]);
+        $tx->allow_commit();
     }
 
     /** Protected download: the actor must be able to read the card; the file must match its manifest or area. */
