@@ -9,16 +9,20 @@ final class access_role_service {
     const GRANT_TABLE = 'local_kbacompany_aclgrant';
     const ASSIGN_TABLE = 'local_kbacompany_aclassign';
     const AUDIT_TABLE = 'local_kbacompany_aclaudit';
-    const ACTIONS = ['view', 'create', 'edit', 'comment', 'approve', 'delete', 'export'];
+    const ACTIONS = ['view', 'create', 'edit', 'comment', 'approve', 'delete', 'export', 'register'];
     const OBJECTS = [
         'management_cycle' => 'Управленческие циклы',
         'task' => 'Задачи', 'indicator' => 'Показатели', 'battle_plan' => 'Боевые планы',
         'process' => 'Процессы', 'org_structure' => 'Структура', 'employee' => 'Сотрудники',
         'document' => 'Документы', 'communication' => 'Коммуникации',
         'work_calendar' => 'Рабочий календарь', 'integration' => 'Интеграции',
+        'office_incoming' => 'Канцелярия: входящие',
     ];
     // Only management_cycle is enforced end to end by the first release.
-    const ENFORCED_OBJECTS = ['management_cycle', 'task', 'battle_plan'];
+    const ENFORCED_OBJECTS = ['management_cycle', 'task', 'battle_plan', 'office_incoming'];
+    // DOC-W3 (owner decision 27.11.2026): office_incoming has exactly two company-wide rights, 'create' (draft
+    // cards) and 'register' (registrar). There is no owner/manager fallback: only an explicit grant counts.
+    const OFFICE_INCOMING_ACTIONS = ['create', 'register'];
     // task/battle_plan: only company-wide 'edit' is wired to existing server manager predicates.
     // Other actions must not be exposed as functioning until object-scoped checks are completed.
 
@@ -190,6 +194,9 @@ final class access_role_service {
         if (!in_array($object, self::ENFORCED_OBJECTS, true) || !in_array($action, self::ACTIONS, true)) {
             return false;
         }
+        if ($object === 'office_incoming' && !in_array($action, self::OFFICE_INCOMING_ACTIONS, true)) {
+            return false;
+        }
         // Existing owner/manager semantics retained for backward compatibility.
         if ($object === 'management_cycle' && permission_service::can_manage_management($companyuuid, $actor)) {
             return true;
@@ -252,6 +259,27 @@ final class access_role_service {
         return (int)$id;
     }
 
+    /**
+     * Key of the company ACL lock (review #196 p.1). Every grant and assignment change holds it from before its
+     * transaction until commit; writes that depend on these rights (office_incoming_service) hold it from the
+     * re-check of rights until their commit. So a revocation either completed before the re-check (and is seen),
+     * or waits until the dependent write has committed.
+     */
+    public static function acl_lock_key(string $companyuuid): string {
+        return 'acl:' . sha1(strtolower(trim($companyuuid)));
+    }
+
+    /** Run $callback under the company ACL lock; a busy lock is an error, never a silent skip. */
+    public static function with_acl_lock(string $companyuuid, callable $callback) {
+        $lock = \core\lock\lock_config::get_lock_factory('local_kbacompany')->get_lock(self::acl_lock_key($companyuuid), 10);
+        if (!$lock) { throw new \moodle_exception('officein_err_acllock', 'local_kbacompany'); }
+        try {
+            return $callback();
+        } finally {
+            $lock->release();
+        }
+    }
+
     private static function own_role(string $companyuuid, int $roleid): \stdClass {
         global $DB;
         $role = $DB->get_record(self::ROLE_TABLE, ['companyuuid' => $companyuuid, 'id' => $roleid]);
@@ -277,25 +305,32 @@ final class access_role_service {
                 && !($object === 'battle_plan' && $action === 'approve' && $scope === 'department')) {
             throw new \invalid_parameter_exception('Action/scope not enforced for this object');
         }
-        if (!in_array($action, ['view', 'create', 'edit', 'approve'], true) || !in_array($scope, ['company', 'department'], true)
+        if ($object === 'office_incoming') {
+            if (!in_array($action, self::OFFICE_INCOMING_ACTIONS, true) || $scope !== 'company') {
+                throw new \invalid_parameter_exception('Action/scope not enforced for this object');
+            }
+        } else if (!in_array($action, ['view', 'create', 'edit', 'approve'], true) || !in_array($scope, ['company', 'department'], true)
                 || ($object === 'management_cycle' && $scope !== 'company')) {
             throw new \invalid_parameter_exception('Action not yet supported for management cycles');
         }
         $conditions = ['companyuuid' => $companyuuid, 'roleid' => $roleid,
             'objecttype' => $object, 'actionname' => $action];
-        $tx = $DB->start_delegated_transaction();
-        $existing = $DB->get_record(self::GRANT_TABLE, $conditions);
-        if ($enabled && !$existing) {
-            $DB->insert_record(self::GRANT_TABLE, (object)($conditions + ['scope' => $scope]));
-        } else if ($enabled && $existing && (string)$existing->scope !== $scope) {
-            $existing->scope = $scope;
-            $DB->update_record(self::GRANT_TABLE, $existing);
-        } else if (!$enabled && $existing) {
-            $DB->delete_records(self::GRANT_TABLE, $conditions);
-        }
-        self::audit($companyuuid, $actor, $enabled ? 'grant_allowed' : 'grant_revoked', $roleid,
-            $object . ':' . $action);
-        $tx->allow_commit();
+        self::with_acl_lock($companyuuid, static function() use ($DB, $companyuuid, $actor, $roleid, $object, $action,
+                $enabled, $scope, $conditions) {
+            $tx = $DB->start_delegated_transaction();
+            $existing = $DB->get_record(self::GRANT_TABLE, $conditions);
+            if ($enabled && !$existing) {
+                $DB->insert_record(self::GRANT_TABLE, (object)($conditions + ['scope' => $scope]));
+            } else if ($enabled && $existing && (string)$existing->scope !== $scope) {
+                $existing->scope = $scope;
+                $DB->update_record(self::GRANT_TABLE, $existing);
+            } else if (!$enabled && $existing) {
+                $DB->delete_records(self::GRANT_TABLE, $conditions);
+            }
+            self::audit($companyuuid, $actor, $enabled ? 'grant_allowed' : 'grant_revoked', $roleid,
+                $object . ':' . $action);
+            $tx->allow_commit();
+        });
     }
 
     public static function role_grants(string $companyuuid, int $actor): array {
@@ -346,21 +381,24 @@ final class access_role_service {
             throw new \invalid_parameter_exception('User is not an active member of this company');
         }
         $conditions = ['companyuuid' => $companyuuid, 'roleid' => $roleid, 'userid' => $userid];
-        $tx = $DB->start_delegated_transaction();
-        $existing = $DB->get_record(self::ASSIGN_TABLE, $conditions);
-        if ($enabled && !$existing) {
-            $DB->insert_record(self::ASSIGN_TABLE, (object)($conditions + ['assignedby' => $actor, 'timecreated' => time()]));
-        } else if (!$enabled && $existing) {
-            $DB->delete_records(self::ASSIGN_TABLE, $conditions);
-        } else {
-            // Repeating the same assignment state is idempotent. Scope belongs
-            // to aclgrant, not aclassign; do not write a nonexistent field.
+        self::with_acl_lock($companyuuid, static function() use ($DB, $companyuuid, $actor, $roleid, $userid, $enabled,
+                $conditions) {
+            $tx = $DB->start_delegated_transaction();
+            $existing = $DB->get_record(self::ASSIGN_TABLE, $conditions);
+            if ($enabled && !$existing) {
+                $DB->insert_record(self::ASSIGN_TABLE, (object)($conditions + ['assignedby' => $actor, 'timecreated' => time()]));
+            } else if (!$enabled && $existing) {
+                $DB->delete_records(self::ASSIGN_TABLE, $conditions);
+            } else {
+                // Repeating the same assignment state is idempotent. Scope belongs
+                // to aclgrant, not aclassign; do not write a nonexistent field.
+                $tx->allow_commit();
+                return;
+            }
+            self::audit($companyuuid, $actor, $enabled ? 'assignment_created' : 'assignment_revoked', $roleid,
+                'userid=' . $userid);
             $tx->allow_commit();
-            return;
-        }
-        self::audit($companyuuid, $actor, $enabled ? 'assignment_created' : 'assignment_revoked', $roleid,
-            'userid=' . $userid);
-        $tx->allow_commit();
+        });
     }
 
     public static function assigned_members(string $companyuuid, int $actor): array {

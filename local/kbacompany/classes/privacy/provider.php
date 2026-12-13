@@ -485,6 +485,14 @@ class provider implements
             'startday' => 'privacy:metadata:dailyreportabsences', 'endday' => 'privacy:metadata:dailyreportabsences',
             'createdby' => 'privacy:metadata:dailyreportabsences', 'modifiedby' => 'privacy:metadata:dailyreportabsences',
         ], 'privacy:metadata:dailyreportabsences');
+        // DOC-W3: incoming register cards are company correspondence; only the acting users are personal data.
+        $collection->add_database_table('local_kbacompany_offrec', [
+            'createdby' => 'privacy:metadata:officeincoming', 'registeredby' => 'privacy:metadata:officeincoming',
+            'cancelledby' => 'privacy:metadata:officeincoming', 'cancelreason' => 'privacy:metadata:officeincoming',
+        ], 'privacy:metadata:officeincoming');
+        $collection->add_database_table('local_kbacompany_offrev', [
+            'createdby' => 'privacy:metadata:officeincoming', 'reason' => 'privacy:metadata:officeincoming',
+        ], 'privacy:metadata:officeincoming');
         $collection->add_user_preference(\local_kbacompany\local\communication_center_ui_service::SOUND_PREFERENCE,
             'privacy:metadata:preference:notificationsound');
         $collection->add_user_preference(\local_kbacompany\local\notification_bell_service::SIGNALLED_PREFERENCE,
@@ -683,6 +691,15 @@ class provider implements
             ['drlevel' => CONTEXT_SYSTEM, 'druser' => $userid, 'drreviewer' => $userid, 'drdecider' => $userid,
              'dractor' => $userid, 'drcopy' => $userid, 'drtop' => $userid, 'drmodifier' => $userid, 'drcal' => $userid,
              'droff' => $userid, 'drabs' => $userid, 'drabscreator' => $userid, 'drabsmodifier' => $userid]);
+        $contextlist->add_from_sql('SELECT ctx.id FROM {context} ctx WHERE ctx.contextlevel = :oflevel
+            AND (EXISTS (SELECT 1 FROM {local_kbacompany_offrec} orc WHERE orc.createdby = :ofcreator
+                  OR orc.registeredby = :ofregistrar OR orc.cancelledby = :ofcanceller)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_offrev} orv WHERE orv.createdby = :ofeditor)
+              OR EXISTS (SELECT 1 FROM {files} ofl WHERE ofl.component = :ofcomponent
+                  AND ofl.filearea IN (:ofareaoriginal, :ofareaattachment) AND ofl.userid = :ofuploader))',
+            ['oflevel' => CONTEXT_SYSTEM, 'ofcreator' => $userid, 'ofregistrar' => $userid, 'ofcanceller' => $userid,
+             'ofeditor' => $userid, 'ofcomponent' => 'local_kbacompany', 'ofareaoriginal' => 'office_original',
+             'ofareaattachment' => 'office_attachment', 'ofuploader' => $userid]);
         return $contextlist;
     }
 
@@ -694,6 +711,7 @@ class provider implements
             return;
         }
         self::export_daily_reports((int)$contextlist->get_user()->id, $systemcontext);
+        self::export_office_incoming((int)$contextlist->get_user()->id, $systemcontext);
         $revocations = $DB->get_records_select('local_kbacompany_revoke',
             'userid = :subject OR revokedby = :revoker OR reopenedby = :opener',
             ['subject'=>$contextlist->get_user()->id,'revoker'=>$contextlist->get_user()->id,
@@ -1142,6 +1160,7 @@ class provider implements
                     'local_kbacompany_dreport'] as $table) {
                 $DB->delete_records($table);
             }
+            self::forget_office_incoming(null);
             $DB->delete_records('local_kbacompany_commrev');
             self::document_files_for_privacy(null, true);
             self::forget_workflow(null);
@@ -1282,6 +1301,7 @@ class provider implements
         if (in_array($systemcontext->id, $contextlist->get_contextids())) {
             self::forget_revocation_audit((int)$contextlist->get_user()->id);
             self::forget_daily_reports((int)$contextlist->get_user()->id);
+            self::forget_office_incoming((int)$contextlist->get_user()->id);
             self::document_files_for_privacy((int)$contextlist->get_user()->id, true);
             self::forget_workflow((int)$contextlist->get_user()->id);
             $where = ['actorid' => $contextlist->get_user()->id];
@@ -1643,6 +1663,64 @@ class provider implements
         $DB->set_field('local_kbacompany_dreportabs', 'modifiedby', 0, ['modifiedby' => $userid]);
         $DB->set_field('local_kbacompany_rptcalendar', 'modifiedby', 0, ['modifiedby' => $userid]);
         $DB->set_field('local_kbacompany_dreportoff', 'createdby', 0, ['createdby' => $userid]);
+    }
+
+    /** DOC-W3: the cards this user created, registered, cancelled or revised, and the reasons they gave. */
+    private static function export_office_incoming(int $userid, \context $context): void {
+        global $DB;
+        $cards = array_values($DB->get_records_select('local_kbacompany_offrec',
+            'createdby = :c OR registeredby = :r OR cancelledby = :x', ['c' => $userid, 'r' => $userid, 'x' => $userid],
+            'id ASC', 'id, companyuuid, uuid, status, regnumber, registeredat, createdby, registeredby, cancelledby,
+                cancelreason, timecreated'));
+        $revisions = array_values($DB->get_records('local_kbacompany_offrev', ['createdby' => $userid], 'id ASC',
+            'id, companyuuid, recorduuid, revision, subject, correspondent, reason, timecreated'));
+        $files = array_values($DB->get_records_select('files', 'component = :c AND filearea IN (:o, :a) AND userid = :u',
+            ['c' => 'local_kbacompany', 'o' => 'office_original', 'a' => 'office_attachment', 'u' => $userid], 'id ASC',
+            'id, filearea, itemid, filename, filesize, timecreated'));
+        if ($cards || $revisions || $files) {
+            writer::with_context($context)->export_data(
+                [get_string('privacy:metadata:officeincoming', 'local_kbacompany')],
+                (object)['cards' => $cards, 'revisions' => $revisions, 'files' => $files]);
+        }
+    }
+
+    /**
+     * DOC-W3: register cards are company correspondence and stay; the user's identity is removed from them, from
+     * their revisions and from the uploader of their files, and the reasons this user wrote are cleared. Numbers and
+     * file contents are unchanged.
+     *
+     * Review #196 p.5: the unique index create_uix (companyuuid, createdby, createkey) must survive when two authors
+     * used the same create key, so each anonymised card gets createdby = 0 together with a fresh random create key
+     * (the key only de-duplicates its author's double submit and has no meaning once the author is gone).
+     * Review #196 p.6: {files}.userid of the register's originals and attachments is cleared as well.
+     */
+    private static function forget_office_incoming(?int $userid): void {
+        global $DB;
+        $creator = $userid === null ? ['createdby <> 0', []] : ['createdby = :u', ['u' => $userid]];
+        $rows = $DB->get_recordset_select('local_kbacompany_offrec', $creator[0], $creator[1], 'id ASC', 'id');
+        foreach ($rows as $row) {
+            $DB->update_record('local_kbacompany_offrec', (object)['id' => (int)$row->id, 'createdby' => 0,
+                'createkey' => \core\uuid::generate()]);
+        }
+        $rows->close();
+        $files = 'component = :c AND filearea IN (:o, :a) AND ' . ($userid === null ? 'userid IS NOT NULL' : 'userid = :u');
+        $DB->set_field_select('files', 'userid', null, $files, ['c' => 'local_kbacompany', 'o' => 'office_original',
+            'a' => 'office_attachment'] + ($userid === null ? [] : ['u' => $userid]));
+        if ($userid === null) {
+            foreach (['registeredby', 'cancelledby'] as $field) {
+                $DB->set_field_select('local_kbacompany_offrec', $field, 0, $field . ' <> 0');
+            }
+            $DB->set_field_select('local_kbacompany_offrec', 'cancelreason', null, 'cancelreason IS NOT NULL');
+            $DB->set_field_select('local_kbacompany_offrev', 'reason', null, 'reason IS NOT NULL');
+            $DB->set_field_select('local_kbacompany_offrev', 'createdby', 0, 'createdby <> 0');
+            return;
+        }
+        $DB->set_field('local_kbacompany_offrec', 'cancelreason', null, ['cancelledby' => $userid]);
+        foreach (['registeredby', 'cancelledby'] as $field) {
+            $DB->set_field('local_kbacompany_offrec', $field, 0, [$field => $userid]);
+        }
+        $DB->set_field('local_kbacompany_offrev', 'reason', null, ['createdby' => $userid]);
+        $DB->set_field('local_kbacompany_offrev', 'createdby', 0, ['createdby' => $userid]);
     }
 
     /** Erasure must not grant access: retain only active deny identity while an account can log in. */
