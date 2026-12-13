@@ -4,6 +4,7 @@ namespace local_kbacompany;
 defined('MOODLE_INTERNAL') || die();
 
 use local_kbacompany\local\communication_center_ui_service as centerui;
+use local_kbacompany\local\communication_service;
 use local_kbacompany\local\daily_report_calendar_service as calendar;
 use local_kbacompany\local\daily_report_reminder_service as reminder;
 use local_kbacompany\local\daily_report_store_service as store;
@@ -200,6 +201,54 @@ final class daily_report_reminder_test extends \advanced_testcase {
         $this->assertSame(1, reminder::run_due($this->local_time('2026-11-25 09:00'))['sent']);
         $this->assertSame(0, $this->reminded((int)$f['peer']->id));
         $this->assertSame(1, $this->reminded((int)$f['drafter']->id));
+    }
+
+    public function test_both_reminder_counts_are_company_scoped_for_a_shared_employee(): void {
+        global $DB;
+        $f = $this->fixture();
+        $userid = (int)$f['peer']->id;
+        $othercid = repository::save_company((object)['name' => 'Synthetic reminder B', 'active' => 1]);
+        $other = identity_registry::company_uuid($othercid);
+        $member = $DB->get_record('local_kbacorp_member', ['companyid' => $f['cid'], 'userid' => $userid], '*', MUST_EXIST);
+        unset($member->id);
+        $member->companyid = $othercid;
+        $DB->insert_record('local_kbacorp_member', $member);
+        $this->assertTrue(communication_service::ensure_system_notification($other, $userid, reminder::KIND,
+            hash('sha256', 'existing reminder B'), 'Synthetic reminder B'));
+
+        // The foreign row cancels out in the delta. Observe both calls and their actual database results.
+        $realdb = $DB;
+        $sink = $this->redirectMessages();
+        try {
+            $DB = new class($realdb) {
+                private $db;
+                public $counts = [];
+
+                public function __construct($db) {
+                    $this->db = $db;
+                }
+
+                public function __call($method, $args) {
+                    return $this->db->{$method}(...$args);
+                }
+
+                public function count_records($table, ?array $conditions = null): int {
+                    $count = $this->db->count_records($table, $conditions);
+                    if ($table === 'local_kbacompany_commnotif') {
+                        $this->counts[$conditions['userid'] ?? 0][] = [$conditions, $count];
+                    }
+                    return $count;
+                }
+            };
+            $stats = reminder::run_due($this->local_time('2026-11-25 09:00'));
+            $counts = $DB->counts[$userid] ?? [];
+        } finally {
+            $DB = $realdb;
+            $sink->close();
+        }
+        $this->assertSame(0, $stats['failed']);
+        $scope = ['companyuuid' => $f['company'], 'userid' => $userid, 'kind' => reminder::KIND];
+        $this->assertEquals([[$scope, 0], [$scope, 1]], $counts);
     }
 
     public function test_other_company_is_isolated(): void {

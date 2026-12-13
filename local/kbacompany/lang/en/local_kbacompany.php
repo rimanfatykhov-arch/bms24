@@ -10292,3 +10292,8 @@ $string['dailyreports_due_own_notrequired'] = 'A report for this day is not requ
 $string['dailyreports_remind_task'] = 'Daily reports: morning reminder about an unsent report';
 $string['dailyreports_remind_title'] = 'Your report for {$a->day} has not been sent. Due by {$a->due}.';
 $string['messageprovider:dailyreport_reminder'] = 'Reminder about an unsent daily report';
+// BMS nav blocks (OWN-20261202-NAV-DOC-FIN, 2026-12-02): separate Office and Finance blocks in the sidebar.
+$string['bmsworkspace_group_office'] = 'Office';
+$string['bmsworkspace_group_finance'] = 'Finance';
+$string['officews_enabled_navhelp'] = 'When on, the sidebar shows a separate "Office" block: a read-only overview of the documents, approvals, acknowledgements and decision tasks the user can already open. When off, neither the page nor the menu block exists. No data is created or changed.';
+$string['financews_enabled_navhelp'] = 'When on, users who can already open the financial model see a separate "Finance" block in the sidebar: a read-only overview of scenarios, financial responsibility centres, financial statements, budgets, plan-fact and resource gates. When off, neither the page nor the menu block exists. No data is created or changed.';

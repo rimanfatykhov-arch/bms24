@@ -53,7 +53,10 @@ MENU = """() => { const scopes = [...document.querySelectorAll('aside.bms24-side
   const links = [...new Set(scopes.flatMap(s => [...s.querySelectorAll('a.bms24-navitem')]))];
   return links.filter(a => new URL(a.href).pathname.endsWith('/finance.php')).map(a => ({
       uuid: new URL(a.href).searchParams.get('uuid'), current: a.getAttribute('aria-current'),
-      visible: a.getBoundingClientRect().width > 0})); }"""
+      visible: a.getBoundingClientRect().width > 0,
+      // OWN-20261202-NAV-DOC-FIN: the item is the only link of its own sidebar block (not inside Management/Architecture).
+      block: [...((a.closest('details.bms24-navgroup') || document.createElement('div')).querySelectorAll('a.bms24-navitem'))]
+          .map(x => new URL(x.href).pathname.split('/').pop())})); }"""
 
 
 def php(*args):
