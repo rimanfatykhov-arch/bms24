@@ -259,12 +259,38 @@ final class access_role_service {
         return $role;
     }
 
+    /** Re-read mutable authorization after waiting for the company gate, before opening the write transaction. */
+    private static function require_current_role_admin(string $companyuuid, int $actor, int $roleid, bool $enabled): void {
+        global $CFG, $DB;
+        if (!$DB->record_exists('user', ['id' => $actor, 'deleted' => 0, 'suspended' => 0])) {
+            throw new \required_capability_exception(\context_system::instance(),
+                permission_service::CAPABILITY_MANAGE, 'nopermissions', '');
+        }
+        self::require_administrator($companyuuid, $actor);
+        // has_capability() can reuse the pre-wait request snapshot. Keep that check (including login-as
+        // restrictions), but also require a live system grant. No session or global cache reset.
+        if (!is_siteadmin($actor)) {
+            $context = \context_system::instance();
+            [$allowed, $prohibited] = get_roles_with_cap_in_context($context, permission_service::CAPABILITY_MANAGE);
+            $roles = array_column(get_user_roles($context, $actor, false), 'roleid');
+            if (!empty($CFG->defaultuserroleid)) {
+                $roles[] = (int)$CFG->defaultuserroleid;
+            }
+            if (!array_intersect($roles, $allowed) || array_intersect($roles, $prohibited)) {
+                throw new \required_capability_exception($context, permission_service::CAPABILITY_MANAGE, 'nopermissions', '');
+            }
+        }
+        $role = self::own_role($companyuuid, $roleid);
+        if ($enabled && !$role->active) {
+            throw new \invalid_parameter_exception('Cannot grant access through an inactive role');
+        }
+    }
+
     /** Update a single action. Empty scope revokes. Only company-wide management cycles supported yet. */
     public static function set_grant(string $companyuuid, int $actor, int $roleid,
             string $object, string $action, bool $enabled, string $scope = 'company'): void {
         global $DB;
         self::require_administrator($companyuuid, $actor);
-        self::own_role($companyuuid, $roleid);
         if (!in_array($object, self::ENFORCED_OBJECTS, true) || !in_array($action, self::ACTIONS, true)) {
             throw new \invalid_parameter_exception('Object permission is not enforced in this release');
         }
@@ -283,6 +309,10 @@ final class access_role_service {
         }
         $conditions = ['companyuuid' => $companyuuid, 'roleid' => $roleid,
             'objecttype' => $object, 'actionname' => $action];
+        // N28 (COORD-D05): hold the communication gate through this commit (lock order: object lock -> gate).
+        $gate = communication_write_gate::acquire($companyuuid);
+        try {
+        self::require_current_role_admin($companyuuid, $actor, $roleid, $enabled);
         $tx = $DB->start_delegated_transaction();
         $existing = $DB->get_record(self::GRANT_TABLE, $conditions);
         if ($enabled && !$existing) {
@@ -296,6 +326,12 @@ final class access_role_service {
         self::audit($companyuuid, $actor, $enabled ? 'grant_allowed' : 'grant_revoked', $roleid,
             $object . ':' . $action);
         $tx->allow_commit();
+        } catch (\Throwable $e) {
+            if (isset($tx)) { $tx->rollback($e); }
+            throw $e;
+        } finally {
+            $gate->release();
+        }
     }
 
     public static function role_grants(string $companyuuid, int $actor): array {
@@ -336,16 +372,22 @@ final class access_role_service {
     public static function assign(string $companyuuid, int $actor, int $roleid, int $userid, bool $enabled): void {
         global $DB;
         self::require_administrator($companyuuid, $actor);
-        self::own_role($companyuuid, $roleid);
-        // Enabling access requires an active, verified member. Disabling access
-        // must also work for suspended/deleted users or withdrawn memberships;
-        // otherwise a stale ACL assignment could survive until reactivation.
-        if ($userid <= 0 || ($enabled && (!$DB->record_exists('user',
-                ['id' => $userid, 'deleted' => 0, 'suspended' => 0]) ||
-                !self::is_company_member($companyuuid, $userid)))) {
+        if ($userid <= 0) {
             throw new \invalid_parameter_exception('User is not an active member of this company');
         }
         $conditions = ['companyuuid' => $companyuuid, 'roleid' => $roleid, 'userid' => $userid];
+        // N28 (COORD-D05): hold the communication gate through this commit (lock order: object lock -> gate).
+        $gate = communication_write_gate::acquire($companyuuid);
+        try {
+        self::require_current_role_admin($companyuuid, $actor, $roleid, $enabled);
+        // A stale active membership must not override an explicit revocation. Allow removal even after deactivation.
+        if ($enabled) {
+            membership_access_service::require_access($companyuuid, $userid);
+            if (!$DB->record_exists('user', ['id' => $userid, 'deleted' => 0, 'suspended' => 0]) ||
+                    !self::is_company_member($companyuuid, $userid)) {
+                throw new \invalid_parameter_exception('User is not an active member of this company');
+            }
+        }
         $tx = $DB->start_delegated_transaction();
         $existing = $DB->get_record(self::ASSIGN_TABLE, $conditions);
         if ($enabled && !$existing) {
@@ -361,6 +403,12 @@ final class access_role_service {
         self::audit($companyuuid, $actor, $enabled ? 'assignment_created' : 'assignment_revoked', $roleid,
             'userid=' . $userid);
         $tx->allow_commit();
+        } catch (\Throwable $e) {
+            if (isset($tx)) { $tx->rollback($e); }
+            throw $e;
+        } finally {
+            $gate->release();
+        }
     }
 
     public static function assigned_members(string $companyuuid, int $actor): array {

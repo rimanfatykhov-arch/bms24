@@ -161,7 +161,11 @@ def check(root=ROOT):
     # 'dailyreport_reminder' notification kind. See docs/reconcile/daily-reports-r5c-source-preservation.json.
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
-    reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
+    # RC33 PR-1 (owner D3 2026-11-24): shared communication write gate and notification eligibility; no lang,
+    # schema or version change; N28 (COORD-D05, #205 option A) re-checks the task and Battle Plan write right under the gate.
+    # See docs/reconcile/RC33_PR1_COMMUNICATION_WRITE_GATE.md.
+    reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'cefbe4a727ea29be908988739db76b265049a63bf3ba02236fb5437a11e24b89'
+    reviewed_followup['local/kbacompany/classes/local/employee_service.php'] = '80a5502f410dd618dc1b64988a7824343960145d3276a7d8e89e8cd0db5f48be'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
