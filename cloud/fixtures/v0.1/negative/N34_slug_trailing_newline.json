@@ -1,0 +1,19 @@
+{
+  "fixture_id": "N34_slug_trailing_newline",
+  "fixture_version": "0.1.1",
+  "description": "Workspace slug with a trailing LF: the REG-002 pattern ^...$ is ECMA-262, where $ does not match before a final newline.",
+  "expect": {
+    "valid": false,
+    "violations": [
+      "SCHEMA_PATTERN"
+    ]
+  },
+  "base": "P01_hybrid_ab",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/registry/workspaces/0/slug",
+      "value": "synthetic-a\n"
+    }
+  ]
+}

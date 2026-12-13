@@ -12,6 +12,32 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 
+FOLLOWUPS = ['docs/reconcile/task-open-source-preservation.json',
+             'docs/reconcile/daily-summary-after110-source-preservation.json',
+             'docs/reconcile/communication-center-cleanup-source-preservation.json',
+             'docs/reconcile/daily-reports-r0-source-preservation.json',
+             'docs/reconcile/daily-reports-r1-source-preservation.json',
+             'docs/reconcile/daily-reports-r2-source-preservation.json',
+             'docs/reconcile/communication-center-e2-source-preservation.json',
+             'docs/reconcile/communication-center-ux1-source-preservation.json',
+             'docs/reconcile/communication-center-145-source-preservation.json',
+             'docs/reconcile/daily-reports-adr0010-source-preservation.json',
+             'docs/reconcile/day-feed-report-draft-source-preservation.json',
+             'docs/reconcile/topbar-notification-bell-source-preservation.json',
+             'docs/reconcile/adaptive-navigation-source-preservation.json',
+             'docs/reconcile/day-feed-added-earlier-source-preservation.json',
+             'docs/reconcile/daily-reports-r4-source-preservation.json',
+             'docs/reconcile/daily-reports-summary-source-preservation.json',
+             'docs/reconcile/daily-reports-r3-source-preservation.json',
+             'docs/reconcile/information-centre-divisions-source-preservation.json',
+             'docs/reconcile/office-workspace-doc-w2-source-preservation.json',
+             'docs/reconcile/daily-reports-r5a-source-preservation.json',
+             'docs/reconcile/terminology-cascade-std-source-preservation.json',
+             'docs/reconcile/finance-workspace-fin-w2-source-preservation.json',
+             'docs/reconcile/daily-reports-r5b-source-preservation.json',
+             'docs/reconcile/daily-reports-r5c-source-preservation.json']
+
+
 class SourcePreservationTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -28,8 +54,16 @@ class SourcePreservationTest(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
         evidence = json.loads((ROOT / 'docs/reconcile/pr102-source-preservation.json').read_text(encoding='utf-8'))
-        self.reviewed = evidence['files']
-        self.assertEqual(5, len(self.reviewed))
+        self.assertEqual(5, len(evidence['files']))
+        # Later exact follow-ups must chain from the previous reviewed content (before == earlier after).
+        latest = {row['path']: dict(row) for row in evidence['files']}
+        for name in FOLLOWUPS:
+            later = json.loads((ROOT / name).read_text(encoding='utf-8'))
+            for row in later['files']:
+                self.assertIn(row['path'], latest, 'follow-up must extend an already reviewed path')
+                self.assertEqual(latest[row['path']]['after_sha256_lf'], row['before_sha256_lf'], row['path'])
+                latest[row['path']] = dict(row)
+        self.reviewed = list(latest.values())
         self.assertEqual([], gate.check(self.root), 'exact candidate must first pass')
 
     def assert_mutation_blocked(self, name, prefix):

@@ -12,7 +12,8 @@ use core_privacy\local\request\writer;
 /** Privacy provider for BMS company data, including staffing, execution and communications. */
 class provider implements
         \core_privacy\local\metadata\provider,
-        \core_privacy\local\request\plugin\provider {
+        \core_privacy\local\request\plugin\provider,
+        \core_privacy\local\request\user_preference_provider {
 
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('local_kbacompany_revoke', [
@@ -442,7 +443,69 @@ class provider implements
             'workspaceuuid' => 'privacy:metadata:bmscompanysync:content',
             'snapshotrevision' => 'privacy:metadata:bmscompanysync:content',
         ], 'privacy:metadata:bmscompanysync');
+        // ADR-0009 daily reports: author text, task snapshots, reviewer decisions, journal.
+        $collection->add_database_table('local_kbacompany_dreport', [
+            'userid' => 'privacy:metadata:dailyreports', 'reportday' => 'privacy:metadata:dailyreports',
+            'timezone' => 'privacy:metadata:dailyreports', 'status' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportver', [
+            'createdby' => 'privacy:metadata:dailyreports', 'reviewerid' => 'privacy:metadata:dailyreports',
+            'planned' => 'privacy:metadata:dailyreports', 'done' => 'privacy:metadata:dailyreports',
+            'notdone' => 'privacy:metadata:dailyreports', 'blockers' => 'privacy:metadata:dailyreports',
+            'nextplan' => 'privacy:metadata:dailyreports', 'correctionnote' => 'privacy:metadata:dailyreports',
+            'autosnapshot' => 'privacy:metadata:dailyreports', 'positionsnapshot' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportlink', [
+            'title' => 'privacy:metadata:dailyreports', 'status' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportrev', [
+            'reviewerid' => 'privacy:metadata:dailyreports', 'decision' => 'privacy:metadata:dailyreports',
+            'rating' => 'privacy:metadata:dailyreports', 'comment' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportlog', [
+            'actorid' => 'privacy:metadata:dailyreports', 'details' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        // ADR-0010: copy recipients of a version and the company review rules.
+        $collection->add_database_table('local_kbacompany_dreportcc', [
+            'userid' => 'privacy:metadata:dailyreports', 'source' => 'privacy:metadata:dailyreports',
+            'timecreated' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportset', [
+            'topreviewerid' => 'privacy:metadata:dailyreports', 'modifiedby' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        // R5a: company reporting calendar, its exceptions and employee absence periods (type and dates only).
+        $collection->add_database_table('local_kbacompany_rptcalendar', [
+            'modifiedby' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportoff', [
+            'createdby' => 'privacy:metadata:dailyreports',
+        ], 'privacy:metadata:dailyreports');
+        $collection->add_database_table('local_kbacompany_dreportabs', [
+            'userid' => 'privacy:metadata:dailyreportabsences', 'kind' => 'privacy:metadata:dailyreportabsences',
+            'startday' => 'privacy:metadata:dailyreportabsences', 'endday' => 'privacy:metadata:dailyreportabsences',
+            'createdby' => 'privacy:metadata:dailyreportabsences', 'modifiedby' => 'privacy:metadata:dailyreportabsences',
+        ], 'privacy:metadata:dailyreportabsences');
+        $collection->add_user_preference(\local_kbacompany\local\communication_center_ui_service::SOUND_PREFERENCE,
+            'privacy:metadata:preference:notificationsound');
+        $collection->add_user_preference(\local_kbacompany\local\notification_bell_service::SIGNALLED_PREFERENCE,
+            'privacy:metadata:preference:notificationsoundsignalled');
         return $collection;
+    }
+
+    /** The opt-in notification sound and the set of already signalled notifications belong to the account. */
+    public static function export_user_preferences(int $userid): void {
+        $name = \local_kbacompany\local\communication_center_ui_service::SOUND_PREFERENCE;
+        $value = get_user_preferences($name, null, $userid);
+        if ($value !== null) {
+            writer::export_user_preference('local_kbacompany', $name, transform::yesno((string)$value === '1'),
+                get_string('privacy:metadata:preference:notificationsound', 'local_kbacompany'));
+        }
+        $signalled = \local_kbacompany\local\notification_bell_service::signal_preferences($userid);
+        if ($signalled) {
+            writer::export_user_preference('local_kbacompany',
+                \local_kbacompany\local\notification_bell_service::SIGNALLED_PREFERENCE, implode(',', $signalled),
+                get_string('privacy:metadata:preference:notificationsoundsignalled', 'local_kbacompany'));
+        }
     }
 
     public static function get_contexts_for_userid(int $userid): contextlist {
@@ -605,6 +668,21 @@ class provider implements
             WHERE c.contextlevel = :dcflevel AND EXISTS (SELECT f.id FROM {files} f
                 WHERE f.contextid = c.id AND f.component = :dcfcomponent AND f.filearea = :dcfarea AND f.userid = :dcfuser)",
             ['dcflevel'=>CONTEXT_SYSTEM,'dcfcomponent'=>'local_kbacompany','dcfarea'=>'document_revision','dcfuser'=>$userid]);
+        $contextlist->add_from_sql('SELECT ctx.id FROM {context} ctx WHERE ctx.contextlevel = :drlevel
+            AND (EXISTS (SELECT 1 FROM {local_kbacompany_dreport} dr WHERE dr.userid = :druser)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportver} dv WHERE dv.reviewerid = :drreviewer)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportrev} dd WHERE dd.reviewerid = :drdecider)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportlog} dl WHERE dl.actorid = :dractor)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportcc} dc WHERE dc.userid = :drcopy)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportset} ds WHERE ds.topreviewerid = :drtop
+                  OR ds.modifiedby = :drmodifier)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_rptcalendar} dk WHERE dk.modifiedby = :drcal)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportoff} dof WHERE dof.createdby = :droff)
+              OR EXISTS (SELECT 1 FROM {local_kbacompany_dreportabs} da WHERE da.userid = :drabs
+                  OR da.createdby = :drabscreator OR da.modifiedby = :drabsmodifier))',
+            ['drlevel' => CONTEXT_SYSTEM, 'druser' => $userid, 'drreviewer' => $userid, 'drdecider' => $userid,
+             'dractor' => $userid, 'drcopy' => $userid, 'drtop' => $userid, 'drmodifier' => $userid, 'drcal' => $userid,
+             'droff' => $userid, 'drabs' => $userid, 'drabscreator' => $userid, 'drabsmodifier' => $userid]);
         return $contextlist;
     }
 
@@ -615,6 +693,7 @@ class provider implements
         if (!in_array($systemcontext->id, $contextlist->get_contextids())) {
             return;
         }
+        self::export_daily_reports((int)$contextlist->get_user()->id, $systemcontext);
         $revocations = $DB->get_records_select('local_kbacompany_revoke',
             'userid = :subject OR revokedby = :revoker OR reopenedby = :opener',
             ['subject'=>$contextlist->get_user()->id,'revoker'=>$contextlist->get_user()->id,
@@ -1057,6 +1136,12 @@ class provider implements
         global $DB;
         if ($context->contextlevel === CONTEXT_SYSTEM) {
             self::forget_revocation_audit(null);
+            foreach (['local_kbacompany_dreportabs', 'local_kbacompany_dreportoff', 'local_kbacompany_rptcalendar',
+                    'local_kbacompany_dreportcc', 'local_kbacompany_dreportset', 'local_kbacompany_dreportlog',
+                    'local_kbacompany_dreportrev', 'local_kbacompany_dreportlink', 'local_kbacompany_dreportver',
+                    'local_kbacompany_dreport'] as $table) {
+                $DB->delete_records($table);
+            }
             $DB->delete_records('local_kbacompany_commrev');
             self::document_files_for_privacy(null, true);
             self::forget_workflow(null);
@@ -1196,6 +1281,7 @@ class provider implements
         $systemcontext = \context_system::instance();
         if (in_array($systemcontext->id, $contextlist->get_contextids())) {
             self::forget_revocation_audit((int)$contextlist->get_user()->id);
+            self::forget_daily_reports((int)$contextlist->get_user()->id);
             self::document_files_for_privacy((int)$contextlist->get_user()->id, true);
             self::forget_workflow((int)$contextlist->get_user()->id);
             $where = ['actorid' => $contextlist->get_user()->id];
@@ -1472,6 +1558,93 @@ class provider implements
         }
         $records->close();
     }
+    /** Own reports with every version, linked-task snapshot and decision; decisions this user made on others' reports. */
+    private static function export_daily_reports(int $userid, \context $context): void {
+        global $DB;
+        $reports = [];
+        foreach ($DB->get_records('local_kbacompany_dreport', ['userid' => $userid], 'reportday ASC') as $report) {
+            $versions = [];
+            foreach ($DB->get_records('local_kbacompany_dreportver', ['companyuuid' => $report->companyuuid,
+                    'reportuuid' => $report->uuid], 'versionno ASC') as $version) {
+                $version->links = array_values($DB->get_records('local_kbacompany_dreportlink',
+                    ['companyuuid' => $report->companyuuid, 'versionuuid' => $version->uuid], 'id ASC',
+                    'taskuuid, origin, title, status, duedate'));
+                $version->copies = array_values($DB->get_records('local_kbacompany_dreportcc',
+                    ['companyuuid' => $report->companyuuid, 'versionuuid' => $version->uuid], 'id ASC', 'userid, source'));
+                $version->submittedat = $version->submittedat ? transform::datetime($version->submittedat) : '';
+                $versions[] = $version;
+            }
+            $report->versions = $versions;
+            $report->decisions = array_values($DB->get_records('local_kbacompany_dreportrev',
+                ['companyuuid' => $report->companyuuid, 'reportuuid' => $report->uuid], 'timecreated ASC',
+                'versionuuid, decision, rating, comment, timecreated'));
+            $reports[] = $report;
+        }
+        $decisions = array_values($DB->get_records('local_kbacompany_dreportrev', ['reviewerid' => $userid],
+            'timecreated ASC', 'companyuuid, reportuuid, versionuuid, decision, rating, comment, timecreated'));
+        $copies = array_values($DB->get_records('local_kbacompany_dreportcc', ['userid' => $userid], 'id ASC',
+            'id, companyuuid, reportuuid, versionuuid, source, timecreated'));
+        $rules = array_values($DB->get_records_select('local_kbacompany_dreportset', 'topreviewerid = :t OR modifiedby = :m',
+            ['t' => $userid, 'm' => $userid], 'id ASC', 'id, companyuuid, toppolicy, topreviewerid, ccpolicy, modifiedby'));
+        // R5a: own absence periods and the ones this user entered or changed for others; calendar changes made.
+        $absences = array_values($DB->get_records_select('local_kbacompany_dreportabs',
+            'userid = :u OR createdby = :c OR modifiedby = :m', ['u' => $userid, 'c' => $userid, 'm' => $userid], 'id ASC',
+            'id, companyuuid, userid, kind, startday, endday, status, createdby, modifiedby, timecreated, timemodified'));
+        $calendars = array_values($DB->get_records('local_kbacompany_rptcalendar', ['modifiedby' => $userid], 'id ASC',
+            'id, companyuuid, enabled, enabledfrom, workdays, deadlineminutes, timemodified'));
+        $offdays = array_values($DB->get_records('local_kbacompany_dreportoff', ['createdby' => $userid], 'id ASC',
+            'id, companyuuid, offday, kind, name, timecreated'));
+        if ($reports || $decisions || $copies || $rules || $absences || $calendars || $offdays) {
+            writer::with_context($context)->export_data(
+                [get_string('privacy:metadata:dailyreports', 'local_kbacompany')],
+                (object)['reports' => $reports, 'decisions_as_reviewer' => $decisions, 'copies_received' => $copies,
+                    'review_rules' => $rules, 'absences' => $absences, 'calendars_changed' => $calendars,
+                    'calendar_exceptions_added' => $offdays]);
+        }
+    }
+
+    /**
+     * Owner decision В7: reports are company records deleted only by a privacy request. The author's own reports go
+     * entirely; on other people's reports this user's reviewer identity and comments are removed, decisions stay.
+     */
+    private static function forget_daily_reports(int $userid): void {
+        global $DB;
+        foreach ($DB->get_records('local_kbacompany_dreport', ['userid' => $userid], '', 'id, uuid, companyuuid') as $report) {
+            $where = ['companyuuid' => $report->companyuuid, 'reportuuid' => $report->uuid];
+            foreach ($DB->get_fieldset_select('local_kbacompany_dreportver', 'uuid',
+                    'companyuuid = :companyuuid AND reportuuid = :reportuuid', $where) as $versionuuid) {
+                $DB->delete_records('local_kbacompany_dreportlink',
+                    ['companyuuid' => $report->companyuuid, 'versionuuid' => $versionuuid]);
+            }
+            $DB->delete_records('local_kbacompany_dreportcc', $where);
+            $DB->delete_records('local_kbacompany_dreportrev', $where);
+            $DB->delete_records('local_kbacompany_dreportlog', $where);
+            $DB->delete_records('local_kbacompany_dreportver', $where);
+            $DB->delete_records('local_kbacompany_dreport', ['id' => $report->id]);
+        }
+        $DB->set_field('local_kbacompany_dreportrev', 'comment', null, ['reviewerid' => $userid]);
+        $DB->set_field('local_kbacompany_dreportrev', 'reviewerid', 0, ['reviewerid' => $userid]);
+        $DB->set_field('local_kbacompany_dreportver', 'reviewerid', 0, ['reviewerid' => $userid]);
+        // ADR-0010: copies addressed to this user go; a company rule naming them falls back to the safe default.
+        $DB->delete_records('local_kbacompany_dreportcc', ['userid' => $userid]);
+        $DB->execute("UPDATE {local_kbacompany_dreportset} SET toppolicy = 'self', topreviewerid = 0
+            WHERE topreviewerid = :userid", ['userid' => $userid]);
+        $DB->set_field('local_kbacompany_dreportset', 'modifiedby', 0, ['modifiedby' => $userid]);
+        $DB->set_field('local_kbacompany_dreportlog', 'details', null, ['actorid' => $userid]);
+        $DB->set_field('local_kbacompany_dreportlog', 'actorid', 0, ['actorid' => $userid]);
+        // R5a: own absence periods go; journal rows about them lose their details; authorship elsewhere is anonymised.
+        $absenceuuids = $DB->get_fieldset_select('local_kbacompany_dreportabs', 'uuid', 'userid = :u', ['u' => $userid]);
+        foreach ($absenceuuids as $absenceuuid) {
+            $DB->set_field_select('local_kbacompany_dreportlog', 'details', null,
+                "reportuuid = '' AND " . $DB->sql_like('details', ':needle'), ['needle' => '%' . $absenceuuid . '%']);
+        }
+        $DB->delete_records('local_kbacompany_dreportabs', ['userid' => $userid]);
+        $DB->set_field('local_kbacompany_dreportabs', 'createdby', 0, ['createdby' => $userid]);
+        $DB->set_field('local_kbacompany_dreportabs', 'modifiedby', 0, ['modifiedby' => $userid]);
+        $DB->set_field('local_kbacompany_rptcalendar', 'modifiedby', 0, ['modifiedby' => $userid]);
+        $DB->set_field('local_kbacompany_dreportoff', 'createdby', 0, ['createdby' => $userid]);
+    }
+
     /** Erasure must not grant access: retain only active deny identity while an account can log in. */
     private static function forget_revocation_audit(?int $userid): void {
         global $DB;

@@ -75,14 +75,6 @@ def load(name):
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def skip_scenario(name):
-    # Visible in the report, never PASS: the replayed target does not contain this scenario, so nothing was verified here.
-    for check in contract.SKIPPABLE_SCENARIOS[name]:
-        report['checks'][check] = {'status': 'NOT APPLICABLE',
-                                   'reason': 'replayed target predates scenario %s; not verified on this target' % name}
-        print('%-52s NOT APPLICABLE' % check, flush=True)
-
-
 def start_server(extra=()):
     global server
     stop_server()
@@ -119,6 +111,14 @@ def stop_server():
 
 def browser(script, phase):
     return run([sys.executable, str(HERE / script), phase], 'browser-%s-%s.log' % (script, phase), timeout=900)
+
+
+def skip_scenario(name):
+    # Visible in the report, never PASS: the replayed target does not contain this scenario, so nothing was verified here.
+    for check in contract.SKIPPABLE_SCENARIOS[name]:
+        report['checks'][check] = {'status': 'NOT APPLICABLE',
+                                   'reason': 'replayed target predates scenario %s; not verified on this target' % name}
+        print('%-52s NOT APPLICABLE' % check, flush=True)
 
 
 def php_state(phase):
@@ -177,6 +177,41 @@ try:
     else:
         actions_exit = timed('message_actions', lambda: browser('message_actions.py', 'verify'))
         record(contract.evaluate(contract.message_action_checks(load('message-actions-result.json'), actions_exit)))
+    # "User opened the task" History event: owned+legacy, 1440+320, hidden tab, concurrency, server negatives.
+    open_exit = timed('task_open', lambda: browser('task_open.py', 'verify'))
+    record(contract.evaluate(contract.task_open_checks(load('task-open-result.json'), open_exit)))
+    # Communication Center cleanup (items 1-5): task viewer read, denial/revocation, events, replies, groups, filters.
+    comm_exit = timed('communication_center', lambda: browser('communication_center.py', 'verify'))
+    record(contract.evaluate(contract.communication_center_checks(load('communication-center-result.json'), comm_exit)))
+    # Battle Plan discussion (Communication Center E2, Q9); reuses the synthetic viewer VA created above as plan reviewer.
+    plan_exit = timed('plan_discussion', lambda: browser('plan_discussion.py', 'verify'))
+    record(contract.evaluate(contract.plan_discussion_checks(load('plan-discussion-result.json'), plan_exit)))
+    ux_exit = timed('communication_ux', lambda: browser('communication_ux.py', 'verify'))
+    record(contract.evaluate(contract.communication_ux_checks(load('communication-ux-result.json'), ux_exit)))
+    # Top bar bell + opt-in sound: new rows, read rules, A/B + roles, revocation, polling/reconnect, tabs, widths.
+    bell_exit = timed('notification_bell', lambda: browser('notification_bell.py', 'verify'))
+    record(contract.evaluate(contract.notification_bell_checks(load('notification-bell-result.json'), bell_exit)))
+    # Daily reports R0 entry (ADR-0009): menu order/active state, tab, button, short phone labels, owned+legacy, 1440+375.
+    daily_exit = timed('daily_reports_nav', lambda: browser('daily_reports_nav.py', 'verify'))
+    record(contract.evaluate(contract.daily_reports_nav_checks(load('daily-reports-nav-result.json'), daily_exit)))
+    # Saved daily reports R1/R2: draft, conflict, concurrent submit/decisions, CSRF, snapshot, review cycle, notifications.
+    flow_exit = timed('daily_reports_flow', lambda: browser('daily_reports_flow.py', 'verify'))
+    record(contract.evaluate(contract.daily_reports_flow_checks(load('daily-reports-flow-result.json'), flow_exit)))
+    # Day feed -> report draft: feed of own results, add into a filled draft once, unsaved text kept, isolation, sending.
+    feed_exit = timed('day_feed', lambda: browser('day_feed.py', 'verify'))
+    record(contract.evaluate(contract.day_feed_checks(load('day-feed-result.json'), feed_exit)))
+    # Information Centre by divisions (#190): board order, mini charts, drill-down chart controls, isolation, 1440/375.
+    ic_exit = timed('infocenter', lambda: browser('infocenter.py', 'verify'))
+    record(contract.evaluate(contract.infocenter_checks(load('infocenter-result.json'), ic_exit)))
+    # Adaptive navigation (docs/ui/ADAPTIVE_NAVIGATION.md): owned drawer <= 860 px / sidebar, legacy, no-JS, 16 cases.
+    nav_exit = timed('adaptive_nav', lambda: browser('adaptive_nav.py', 'verify'))
+    record(contract.evaluate(contract.adaptive_nav_checks(load('adaptive-nav-result.json'), nav_exit)))
+    # DOC-W2 Office workspace: default-off switch, counters = service, menu/planned sections, A/B isolation, revocation.
+    office_exit = timed('office_workspace', lambda: browser('office_workspace.py', 'verify'))
+    record(contract.evaluate(contract.office_workspace_checks(load('office-workspace-result.json'), office_exit)))
+    # FIN-W2 Finance workspace: default-off switch, figures = service, menu/planned sections, financial gate, A/B, revocation.
+    finance_exit = timed('finance_workspace', lambda: browser('finance_workspace.py', 'verify'))
+    record(contract.evaluate(contract.finance_workspace_checks(load('finance-workspace-result.json'), finance_exit)))
     timed('server_restart_64k', lambda: start_server(['-d', 'upload_max_filesize=64K', '-d', 'post_max_size=8M']))
     timed('oversize', lambda: browser('attachments.py', 'oversize'))
     timed('db_state_oversize', lambda: php_state('oversize'))

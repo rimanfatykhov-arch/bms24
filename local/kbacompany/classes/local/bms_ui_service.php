@@ -759,7 +759,7 @@ class bms_ui_service {
                 $review++;
             }
         }
-        $incoming = (int)($counts['unread_threads'] ?? 0) + (int)($counts['unread_notifications'] ?? 0);
+        $incoming = (int)($counts['unread_threads'] ?? 0);
         return [
             'incoming' => $incoming,
             'tasks' => (int)($counts['tasks'] ?? 0),
@@ -800,6 +800,7 @@ class bms_ui_service {
             'shield' => '<path d="M12 2 20 5v6c0 5-3 8.5-8 11-5-2.5-8-6-8-11V5l8-3z"/><path d="m8.5 12 2.2 2.2 4.8-5"/>',
             'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/>',
             'alert' => '<path d="M12 3 2.5 20h19L12 3z"/><path d="M12 9v5"/><path d="M12 17.5h.01"/>',
+            'report' => '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7"/><path d="M9 15h7"/><path d="M9 19h4"/><path d="M9 7h3"/>',
         ];
         if (!isset($paths[$name])) {
             $name = 'grid';
@@ -815,12 +816,12 @@ class bms_ui_service {
         $defaulticon = ['key' => 'i/navigationitem', 'component' => 'moodle'];
         $homeicon = ['key' => 'i/home', 'component' => 'moodle'];
         $navicons = [
-            'workspace' => 'home', 'calendar' => 'calendar', 'communications' => 'message', 'tasks' => 'tasks', 'recurring' => 'cycle', 'battleplan' => 'flag', 'products' => 'chart',
+            'workspace' => 'home', 'calendar' => 'calendar', 'communications' => 'message', 'tasks' => 'tasks', 'dailyreports' => 'report', 'recurring' => 'cycle', 'battleplan' => 'flag', 'products' => 'chart',
             'architecturecenter' => 'grid', 'owner' => 'user', 'philosophy' => 'book', 'market' => 'globe', 'businessmodel' => 'layout',
-            'strategy' => 'target', 'financialmodel' => 'finance', 'people' => 'users', 'employees' => 'employee', 'people_roles' => 'briefcase',
+            'strategy' => 'target', 'financialmodel' => 'finance', 'financeworkspace' => 'finance', 'people' => 'users', 'employees' => 'employee', 'people_roles' => 'briefcase',
             'coverage' => 'briefcase', 'people_competencies' => 'award', 'culture' => 'heart', 'learning' => 'learning', 'management' => 'cycle', 'personalcycle' => 'clipboard-check', 'managementcycles' => 'cycle',
             'informationcenter' => 'chart', 'adminscale' => 'list', 'admincycle' => 'cycle', 'documents' => 'document',
-            'policies' => 'shield', 'deviations' => 'alert',
+            'policies' => 'shield', 'deviations' => 'alert', 'office' => 'document',
         ];
 
         $taskbadge = null;
@@ -836,7 +837,7 @@ class bms_ui_service {
             $communicationbadge = [
                 'value' => (string)$counts['incoming'],
                 'variant' => 'brand',
-                'title' => get_string('communication_unread', 'local_kbacompany'),
+                'title' => get_string('communicationux_thread_count', 'local_kbacompany'),
             ];
         }
 
@@ -861,6 +862,14 @@ class bms_ui_service {
                 'label' => get_string('taskcenter_title', 'local_kbacompany'),
                 'url' => $url('tasks.php', ['scope' => 'my']),
                 'icon' => $defaulticon,
+            ],
+            // Issue #106 R0: daily reports have their own workspace entry; the page itself enforces access.
+            'dailyreports' => [
+                'group' => 'workspace', 'sidebar' => true, 'tree' => false,
+                'label' => get_string('dailyreports_nav', 'local_kbacompany'),
+                // Narrow screens show the short name; the full name stays available to screen readers.
+                'mobile_label' => get_string('dailyreports_nav_short', 'local_kbacompany'),
+                'url' => $url('daily_report.php'), 'icon' => $defaulticon,
             ],
             // A recurring definition is an ongoing task workflow, not a new Task Center provider.
             // BMS owns the route; the KBA theme only renders this semantic item.
@@ -923,6 +932,13 @@ class bms_ui_service {
                 'group' => 'architecture', 'sidebar' => $canmanagement, 'tree' => true,
                 'label' => get_string('financialmodel_title', 'local_kbacompany'),
                 'url' => $url('financial_model.php'), 'icon' => $defaulticon,
+            ],
+            // FIN-W2 Finance workspace: listed only while the site switch is on and for the existing financial gate;
+            // finance.php enforces both again.
+            'financeworkspace' => [
+                'group' => 'architecture', 'sidebar' => $canmanagement && finance_workspace_service::enabled(), 'tree' => false,
+                'label' => get_string('financews_title', 'local_kbacompany'),
+                'url' => $url('finance.php'), 'icon' => $defaulticon,
             ],
             'people' => [
                 'group' => 'people', 'sidebar' => true, 'tree' => false,
@@ -990,6 +1006,12 @@ class bms_ui_service {
                 'label' => get_string('document_title', 'local_kbacompany'),
                 'sidebar_label' => get_string('bmsnav_documents', 'local_kbacompany'),
                 'url' => $url('documents.php'), 'icon' => $defaulticon,
+            ],
+            // DOC-W2 Office workspace: listed only while the site switch is on; office.php enforces it again.
+            'office' => [
+                'group' => 'management', 'sidebar' => office_workspace_service::enabled(), 'tree' => false,
+                'label' => get_string('officews_title', 'local_kbacompany'),
+                'url' => $url('office.php'), 'icon' => $defaulticon,
             ],
             'execution' => [
                 // Legacy compatibility endpoint. Hidden from customer-facing BMS navigation.
@@ -1105,11 +1127,11 @@ class bms_ui_service {
         $definitions = [
             'workspace' => [
                 'label' => get_string('bmsworkspace_group_workspace', 'local_kbacompany'),
-                'order' => ['workspace', 'calendar', 'tasks', 'recurring', 'battleplan', 'communications'],
+                'order' => ['workspace', 'calendar', 'tasks', 'dailyreports', 'recurring', 'battleplan', 'communications'],
             ],
             'architecture' => [
                 'label' => get_string('bmsworkspace_group_architecture_short', 'local_kbacompany'),
-                'order' => ['architecturecenter', 'owner', 'philosophy', 'market', 'businessmodel', 'financialmodel', 'strategy', 'adminscale'],
+                'order' => ['architecturecenter', 'owner', 'philosophy', 'market', 'businessmodel', 'financeworkspace', 'financialmodel', 'strategy', 'adminscale'],
             ],
             'people' => [
                 'label' => get_string('bmsworkspace_group_people_short', 'local_kbacompany'),
@@ -1117,7 +1139,7 @@ class bms_ui_service {
             ],
             'management' => [
                 'label' => get_string('bmsworkspace_group_management', 'local_kbacompany'),
-                'order' => ['personalcycle', 'management', 'informationcenter', 'managementcycles', 'products', 'documents', 'policies', 'deviations'],
+                'order' => ['personalcycle', 'management', 'informationcenter', 'managementcycles', 'products', 'office', 'documents', 'policies', 'deviations'],
             ],
         ];
         $groups = [];
@@ -1134,6 +1156,7 @@ class bms_ui_service {
                 $items[] = [
                     'key' => $routekey,
                     'label' => $route['sidebar_label'] ?? $route['label'],
+                    'mobilelabel' => $route['mobile_label'] ?? '',
                     'url' => $route['url'],
                     'icon' => $route['icon'] ?? null,
                     'iconhtml' => $route['iconhtml'] ?? '',

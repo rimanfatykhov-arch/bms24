@@ -4,8 +4,18 @@ from pathlib import Path
 root=Path(os.environ['TEST_ROOT']).resolve(); runner=Path(os.environ['RUNNER_TEMP']).resolve()
 core=Path(os.environ['MOODLE_ROOT']).resolve(); cand=Path(os.environ['CANDIDATE_ROOT']).resolve()
 origins=json.loads((cand/'tools/acceptance/pr90/origins.json').read_text());BASE=origins['main']
-if BASE!='d35350954146867f80877bcea4729c31477d16d3':raise RuntimeError('baseline product changed; independently review validator pair')
-BASELINE_VALIDATOR='0740524acd9e8e7eeada05374b27a1089f142dd3'
+if BASE!='9736452cd91145f3bfd6467cfecfca1ba7ceadce':raise RuntimeError('baseline product changed; independently review validator pair')
+INTEGRATION_BASE='fbf36ed350732b46a232a56a216b3d78c733da34'
+BASELINE_VALIDATOR='f7b4c09e69b6fd10c293394b49c136c6dc200104'
+BASELINE_TREE='314bdd6bfecbe860168fc0d1875aeab429a1d787'
+PUBLISHED_R1R2='927a319c9d058cc9da8c1ddc94d45c97a6ef24fb'
+PUBLISHED_R1R2_PLUGIN_TREE='8b1d4d9ae9c22dc3f70ff4715ffd0863ab476bac'
+PUBLISHED_R5A_BASE='48eba88dbccf37f826e57a35636e11bdade12b32'
+PUBLISHED_R5A_BASE_PLUGIN_TREE='1bd7f4ad768973a6e883d128b0f2a55ed2762f18'
+# Accepted and published R5a (#172, main 74e00c4, 2026112400): the source R5c (2026112401) upgrades from.
+ACCEPTED_R5A='6cd6c3553fb49958c14a73248b9cc6cbedd8b9f7'
+ACCEPTED_R5A_PLUGIN_TREE='576a46c6f2b15bad8086f0b1fdcb2bd47b9ad860'
+BASELINE_CHECKS=json.loads((cand/'docs/reconcile/r1r2-baseline-browser-checkset.json').read_text())['checks']
 if origins.get('baseline_validator')!=BASELINE_VALIDATOR:raise RuntimeError('baseline validator pin changed; independent review required')
 if os.environ.get('GITHUB_ACTIONS')!='true' or runner not in root.parents or os.environ.get('DBHOST')!='127.0.0.1':
     raise SystemExit('Disposable Actions environment required')
@@ -32,8 +42,13 @@ def verify_package():
             raise RuntimeError('package checksum mismatch')
     if manifest['source']['checkout_sha']!=git('rev-parse','HEAD') or manifest['source']['tree']!=git('rev-parse','HEAD^{tree}'):
         raise RuntimeError('package source identity mismatch')
-    if manifest['source']['pr_head']!=os.environ['PR_HEAD_SHA'] or manifest['source']['base']!=os.environ['PR_BASE_SHA'] or manifest['source']['base']!=BASE:
+    if manifest['source']['pr_head']!=os.environ['PR_HEAD_SHA'] or manifest['source']['base']!=os.environ['PR_BASE_SHA']:
         raise RuntimeError('package PR identity/base changed; re-evaluate integration')
+    # INTEGRATION_BASE is the integration floor, not the current main. Once anything merges,
+    # main moves past it and equality can never hold again; require ancestry instead so the
+    # pin still proves the integration happened while allowing main to advance.
+    if not git_ok('merge-base','--is-ancestor',INTEGRATION_BASE,os.environ['PR_BASE_SHA']):
+        raise RuntimeError('PR base does not contain the integration pin')
     sys.path.insert(0,str(cand/'tools'));from build_install import collect_files
     _,expected=collect_files(cand/'local/kbacompany');expected=dict(expected)
     entries={r['path']:r for r in manifest['entries']}
@@ -52,6 +67,14 @@ def verify_package():
 def cmd(args,**kw):
     return subprocess.run([str(x) for x in args],env=kw.pop('env',env),cwd=core,check=True,**kw)
 def git(*args): return subprocess.check_output(['git','-C',str(cand),*args],text=True).strip()
+def git_ok(*args): return subprocess.run(['git','-C',str(cand),*args],capture_output=True).returncode==0
+
+def validate_baseline_pair(product_sha,validator_sha,product_tree,validator_tree,checks):
+    if product_sha!='9736452cd91145f3bfd6467cfecfca1ba7ceadce':raise RuntimeError('baseline product SHA mismatch')
+    if validator_sha!=BASELINE_VALIDATOR:raise RuntimeError('baseline validator SHA mismatch')
+    if product_tree!=BASELINE_TREE:raise RuntimeError('baseline product tree mismatch')
+    if validator_tree!=BASELINE_TREE:raise RuntimeError('baseline validator tree mismatch')
+    if len(BASELINE_CHECKS)!=71 or checks!=BASELINE_CHECKS:raise RuntimeError('baseline browser checkset mismatch')
 def stop():
     global server
     if server:
@@ -78,6 +101,214 @@ def install():
     entries=json.loads((public/'manifest.json').read_text())['entries']
     expected={e['path'].removeprefix('kbacompany/'):e['sha256'] for e in entries}
     if digest_tree(core/'local/kbacompany')!=expected:raise RuntimeError('installed plugin differs from immutable package')
+
+def upgrade_probe(tag,site=None):
+    from daily_reports_upgrade_policy import require
+    target=site or core
+    proc=cmd(['php',Path(__file__).with_name('daily_reports_upgrade.php'),target],
+             env=dict(env,BMS_R1R2_ACCEPTANCE='1'),stdout=subprocess.PIPE,text=True)
+    evidence=json.loads(proc.stdout)
+    require(isinstance(evidence.get('rows'),dict) and evidence['rows'],'domain evidence missing')
+    (public/(tag+'-upgrade.json')).write_text(json.dumps(evidence,indent=1))
+    return evidence
+
+def reproduce_r1r2_baseline(before):
+    from daily_reports_upgrade_policy import require, upgraded
+    plugin = core / 'local/kbacompany'
+    source = root / 'published-r1r2'
+    require(git('rev-parse', PUBLISHED_R1R2 + ':local/kbacompany') == PUBLISHED_R1R2_PLUGIN_TREE,
+            'published R1/R2 plugin tree mismatch')
+    cmd(['git', '-C', cand, 'worktree', 'add', '--detach', source, PUBLISHED_R1R2], stdout=subprocess.DEVNULL)
+    shutil.rmtree(plugin)
+    shutil.copytree(source / 'local/kbacompany', plugin)
+    cmd(['php', core / 'admin/cli/upgrade.php', '--non-interactive'], stdout=subprocess.DEVNULL)
+    after = upgrade_probe('published-r1r2-upgraded')
+    upgraded(before, after)
+    require(after['version'] == 2026111601, 'expected the published R1/R2 version')
+
+    # Preserve a submitted report from the second synthetic company, outside the candidate browser scenarios.
+    fixture = json.loads((ev / 'actors.private.json').read_text())
+    company = fixture['companies']['B']['uuid']
+    employee = str(fixture['actors']['EB']['userid'])
+    reviewer = str(fixture['actors']['MB']['userid'])
+    cmd(['php', scripts / 'ci_daily_reports.php', core, 'setup', company, employee, reviewer], stdout=subprocess.DEVNULL)
+    seed = r"""
+define('CLI_SCRIPT', true);
+require $argv[1];
+$employee = (int)$argv[3];
+\core\session\manager::set_user(\core_user::get_user($employee, '*', MUST_EXIST));
+$today = \local_kbacompany\local\business_date_service::day();
+$day = (new DateTimeImmutable($today))->modify('-2 days')->format('Y-m-d');
+\local_kbacompany\local\daily_report_store_service::submit(
+    $argv[2], $employee, $day, \core\uuid::generate(), 0, ['done' => 'Synthetic pre-upgrade report']
+);
+set_config('dailyreports_enabled', 0, 'local_kbacompany');
+"""
+    cmd(['php', '-r', seed, str(core / 'config.php'), company, employee], stdout=subprocess.DEVNULL)
+    snapshot = upgrade_probe('published-r1r2-before-candidate')
+    require(snapshot['enabled'] is False
+            and snapshot['rows']['local_kbacompany_dreport']['count'] > 0
+            and snapshot['rows']['local_kbacompany_dreportver']['count'] > 0,
+            'published R1/R2 baseline did not contain the submitted synthetic report')
+    report['upgrade_baseline'] = {'source': PUBLISHED_R1R2, 'plugin_tree': PUBLISHED_R1R2_PLUGIN_TREE,
+                                  'version': snapshot['version'], 'seeded_report': True}
+    report['steps']['published_r1r2_baseline_with_report'] = 'PASS'
+    return snapshot
+
+def reproduce_r5a_baseline(before):
+    from daily_reports_upgrade_policy import require, upgraded
+    require(git_ok('merge-base', '--is-ancestor', PUBLISHED_R5A_BASE, 'HEAD'),
+            'candidate does not contain the published R5a baseline')
+    require(git('rev-parse', PUBLISHED_R5A_BASE + ':local/kbacompany') == PUBLISHED_R5A_BASE_PLUGIN_TREE,
+            'published R5a baseline plugin tree mismatch')
+    plugin = core / 'local/kbacompany'
+    source = root / 'published-r5a-base'
+    cmd(['git', '-C', cand, 'worktree', 'add', '--detach', source, PUBLISHED_R5A_BASE], stdout=subprocess.DEVNULL)
+    shutil.rmtree(plugin)
+    shutil.copytree(source / 'local/kbacompany', plugin)
+    cmd(['php', core / 'admin/cli/upgrade.php', '--non-interactive'], stdout=subprocess.DEVNULL)
+    after = upgrade_probe('published197-before-r5a')
+    upgraded(before, after)
+    require(after['version'] == 2026112301, 'expected the published #197 version')
+    report['r5a_upgrade_baseline'] = {
+        'source': PUBLISHED_R5A_BASE, 'plugin_tree': PUBLISHED_R5A_BASE_PLUGIN_TREE, 'version': after['version'],
+    }
+    report['steps']['published197_upgrade_baseline_with_reports'] = 'PASS'
+    return after
+
+def reproduce_accepted_r5a(before):
+    """R5c: install the accepted R5a plugin (2026112400) over the #197 baseline, so the candidate upgrades 2400 -> 2401."""
+    from daily_reports_upgrade_policy import require, upgraded, unchanged
+    require(git_ok('merge-base', '--is-ancestor', ACCEPTED_R5A, 'HEAD'), 'candidate does not contain the accepted R5a')
+    require(git('rev-parse', ACCEPTED_R5A + ':local/kbacompany') == ACCEPTED_R5A_PLUGIN_TREE,
+            'accepted R5a plugin tree mismatch')
+    plugin = core / 'local/kbacompany'
+    source = root / 'accepted-r5a'
+    cmd(['git', '-C', cand, 'worktree', 'add', '--detach', source, ACCEPTED_R5A], stdout=subprocess.DEVNULL)
+    shutil.rmtree(plugin)
+    shutil.copytree(source / 'local/kbacompany', plugin)
+    cmd(['php', core / 'admin/cli/upgrade.php', '--non-interactive'], stdout=subprocess.DEVNULL)
+    after = upgrade_probe('accepted-r5a-before-r5c')
+    upgraded(before, after)
+    require(after['version'] == 2026112400, 'expected the accepted R5a version 2026112400')
+    cmd(['php', core / 'admin/cli/upgrade.php', '--non-interactive'], stdout=subprocess.DEVNULL)
+    unchanged(after, upgrade_probe('accepted-r5a-repeat'))
+    report['accepted_r5a_baseline'] = {'source': ACCEPTED_R5A, 'plugin_tree': ACCEPTED_R5A_PLUGIN_TREE,
+                                       'version': after['version'], 'from_version': before['version']}
+    report['steps']['accepted_r5a_2400_baseline_with_reports'] = 'PASS'
+    return after
+
+def reminder_cron():
+    """R5c: the registered task reminds inside a 00:15 window once, nothing at or after the deadline; then the service."""
+    from daily_reports_upgrade_policy import fixture_result, task_run, reminder_regression
+    work = root/'reminder-cron'
+    if work.exists():
+        raise RuntimeError('reminder cron directory already exists')
+    work.mkdir(mode=0o700)
+    state = work/'state.json'; fixture = Path(__file__).with_name('daily_reports_reminder_cron.php')
+    log = []
+    def run(label, args, at=None):
+        argv = ['php', *[str(a) for a in args]]; penv = dict(env, BMS_R1R2_ACCEPTANCE='1')
+        if at is not None:
+            # libfaketime: the clock starts at this UTC moment and keeps running.
+            argv = ['faketime', '-f', time.strftime('@%Y-%m-%d %H:%M:%S', time.gmtime(at))] + argv; penv['TZ'] = 'UTC'
+        proc = subprocess.run(argv, env=penv, cwd=core, capture_output=True, text=True)
+        log.append('=== %s (exit %d)%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n'
+                   % (label, proc.returncode, '' if at is None else ' at %d' % at, proc.stdout, proc.stderr))
+        return proc
+    def phase(mode):
+        evidence = work/('%02d-%s.json' % (len(log), mode))
+        proc = run(mode, [fixture, core, mode, state, evidence])
+        return fixture_result(mode, proc.returncode, proc.stdout, proc.stderr,
+                              evidence.read_text() if evidence.exists() else None)
+    def task(label, at):
+        proc = run(label, [core/'admin/cli/scheduled_task.php',
+                           r'--execute=\local_kbacompany\task\send_daily_report_reminders'], at)
+        return task_run(label, proc.returncode, proc.stdout, proc.stderr)
+    p = {}
+    try:
+        p['setup'] = phase('setup')
+        deadline = p['setup']['deadline']; registered = p['setup']['registered_run']
+        clock = run('clock', ['-r', 'echo time();'], registered)
+        p['clock_expected'] = registered
+        p['clock'] = int(clock.stdout.strip()) if clock.returncode == 0 and clock.stdout.strip().isdigit() else -1
+        p['before'] = phase('count')
+        # The registered task first, on clean data, before any direct service call.
+        p['task_deadline'] = task('task_deadline', deadline)
+        p['task_after_deadline'] = task('task_after_deadline', deadline + 300)
+        p['after_boundary'] = phase('count')
+        p['task_run'] = task('task_run', registered)
+        p['after_run'] = phase('count')
+        p['task_repeat'] = task('task_repeat', registered + 300)
+        p['after_repeat'] = phase('count')
+        p['service'] = phase('service')
+        p['after_service'] = phase('count')
+        p['finish'] = phase('finish')
+    finally:
+        (public/'reminder-cron-output.txt').write_text(''.join(log))
+        (public/'reminder-cron.json').write_text(json.dumps(p, indent=1))
+    report['reminder_cron'] = reminder_regression(p)
+    report['steps']['reminder_cron_no_duplicates'] = 'PASS'
+
+def fresh_upgrade_schema(upgrade):
+    from daily_reports_upgrade_policy import fresh_equal
+    fresh=root/'fresh-equivalent';data=root/'fresh-data'
+    if fresh.exists() or data.exists():raise RuntimeError('fresh acceptance directory already exists')
+    data.mkdir(mode=0o770)
+    shutil.copytree(core,fresh,ignore=shutil.ignore_patterns('.git'))
+    source=(core/'config.php').read_text()
+    if source.count("$CFG->dbname = 'bmsci_web';")!=1 or repr(str(root/'data')) not in source:
+        raise RuntimeError('unexpected isolated config shape')
+    config=source.replace("$CFG->dbname = 'bmsci_web';","$CFG->dbname = 'bmsci_fresh';").replace(repr(str(root/'data')),repr(str(data)))
+    config=config.replace("http://127.0.0.1:8080","http://127.0.0.1:8081")
+    (fresh/'config.php').write_text(config)
+    cmd(['mysql','-h127.0.0.1','-P'+env['DBPORT'],'-u'+env['DBUSER'],'-e',
+         'CREATE DATABASE bmsci_fresh CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'],stdout=subprocess.DEVNULL)
+    with (root/'fresh-install.private.log').open('w') as log:
+        try:
+            cmd(['php',fresh/'admin/cli/install_database.php','--agree-license','--adminuser=admin',
+                 '--adminpass=Isolated-Fresh-Acceptance1!','--adminemail=ci@example.invalid',
+                 '--fullname=Synthetic fresh acceptance','--shortname=FRESH','--lang=en'],stdout=log,stderr=log)
+        except subprocess.CalledProcessError:
+            log.flush()
+            raise RuntimeError('fresh install failed: '+(root/'fresh-install.private.log').read_text()[-600:])
+    fresh_equal(upgrade_probe('fresh-equivalent',fresh),upgrade)
+
+def daily_reports_flow(phase):
+    import contract
+    from daily_reports_upgrade_policy import unchanged,switch_preserves
+    result=subprocess.run([sys.executable,str(scripts/'daily_reports_flow.py')],env=env,cwd=core)
+    path=ev/'daily-reports-flow-result.json'
+    observed=json.loads(path.read_text()) if path.exists() else None
+    checks=contract.evaluate(contract.daily_reports_flow_checks(observed,result.returncode))
+    (public/(phase+'-daily-reports.json')).write_text(json.dumps({'observations':observed,'checks':checks},indent=1))
+    required_checks = {
+        'daily_report_draft_relogin_and_conflict',
+        'daily_report_concurrent_submit_one_version',
+        'daily_report_csrf_and_get_rejected',
+        'daily_report_snapshot_immutable',
+        'daily_report_return_rework_accept_once',
+        'daily_report_notifications_once_with_link',
+        'daily_report_foreign_and_nonreviewer_denied',
+        'daily_report_layout_and_browser_errors',
+        'daily_report_team_day_view',
+        'daily_report_team_scopes_and_open',
+        'daily_report_monthly_summary',
+        'daily_report_release_access_denied',
+        'daily_report_discussion_author_and_reviewer',
+    }
+    missing = sorted(required_checks - checks.keys())
+    failed = sorted(name for name, check in checks.items() if check['status'] != 'PASS')
+    if missing or failed:
+        raise RuntimeError(f'daily report workflow failed: missing={missing}, failed={failed}')
+    stop();before=upgrade_probe(phase+'-with-reports')
+    cmd(['php',core/'admin/cli/upgrade.php','--non-interactive'],stdout=subprocess.DEVNULL)
+    unchanged(before,upgrade_probe(phase+'-repeat-with-reports'))
+    def toggle(on):
+        code="define('CLI_SCRIPT',true);require "+repr(str(core/'config.php'))+";set_config('dailyreports_enabled',"+str(on)+",'local_kbacompany');"
+        cmd(['php','-r',code],stdout=subprocess.DEVNULL)
+    toggle(0);disabled=upgrade_probe(phase+'-feature-off');toggle(1)
+    switch_preserves(before,disabled,upgrade_probe(phase+'-feature-restored'));start()
 def smoke(phase):
     start()
     observed(Path(__file__).with_name('discussion_geometry.py'),phase+'-geometry',phase)
@@ -95,6 +326,8 @@ def smoke(phase):
     write_checks(phase)
     multiattachment_checks(phase)
     message_action_checks(phase)
+    task_open_checks(phase)
+    daily_reports_flow(phase)
     menu_overlay_checks(phase)
     for mode in ['owned','legacy']:
         cmd(['php',Path(__file__).with_name('shell.php'),mode],stdout=subprocess.DEVNULL)
@@ -134,6 +367,20 @@ def message_action_checks(phase):
     (public/(phase+'-message-actions.json')).write_text(json.dumps({'exitcode':result.returncode,'checks':checks,'observations':obs},indent=2))
     if not checks or any(v['status']!='PASS' for v in checks.values()):
         raise RuntimeError('required message edit/withdraw acceptance failed')
+
+def task_open_checks(phase):
+    """"User opened the task" History event on the installed package (owned/legacy, 1440/320, hidden tab, concurrency)."""
+    sys.path.insert(0,str(scripts)); import contract
+    target=ev/(phase+'-task-open');target.mkdir()
+    shutil.copyfile(ev/'actors.private.json',target/'actors.private.json')
+    result=subprocess.run([sys.executable,str(scripts/'task_open.py')],cwd=core,
+        env=dict(env,EVIDENCE=str(target),MOODLE_ROOT=str(core)),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    resultfile=target/'task-open-result.json'
+    obs=json.loads(resultfile.read_text()) if resultfile.exists() else None
+    checks=contract.evaluate(contract.task_open_checks(obs,result.returncode))
+    (public/(phase+'-task-open.json')).write_text(json.dumps({'exitcode':result.returncode,'checks':checks,'observations':obs},indent=2))
+    if not checks or any(v['status']!='PASS' for v in checks.values()):
+        raise RuntimeError('required task opened acceptance failed')
 
 def validate_menu_report(obs,mode,csshash):
     """Independently validate complete observations, not a producer PASS label/count."""
@@ -241,8 +488,15 @@ try:
     cmd(['git','-C',cand,'worktree','add','--detach',validator,BASELINE_VALIDATOR],stdout=subprocess.DEVNULL)
     actualvalidator=subprocess.check_output(['git','-C',str(validator),'rev-parse','HEAD'],text=True).strip()
     if actualvalidator!=BASELINE_VALIDATOR:raise RuntimeError('baseline validator checkout mismatch')
+    basetree=subprocess.check_output(['git','-C',str(baseline),'rev-parse','HEAD^{tree}'],text=True).strip()
+    validatortree=subprocess.check_output(['git','-C',str(validator),'rev-parse','HEAD^{tree}'],text=True).strip()
+    checknames=json.loads(subprocess.check_output([sys.executable,'-c',
+        'import sys,json;sys.path.insert(0,sys.argv[1]);import contract;print(json.dumps(contract.required_check_names()))',
+        str(validator/'tools/ci/browser')],text=True))
+    validate_baseline_pair(BASE,actualvalidator,basetree,validatortree,checknames)
     report['baseline_validation']={'product_sha':BASE,'validator_sha':actualvalidator,
-        'checkset':'accepted PR102 BROWSER (42 checks) prior to the message-action feature',
+        'checkset':'accepted published PR120 BROWSER (71 checks), before R1/R2',
+        'product_tree':basetree,'validator_tree':validatortree,'required_checks':checknames,
         'validator_files':digest_tree(validator/'tools/ci/browser'),
         'runner_sha256':hashlib.sha256((validator/'tools/ci/browser_acceptance.py').read_bytes()).hexdigest()}
     cmd([sys.executable,validator/'tools/ci/browser_acceptance.py'],env=dict(env,CANDIDATE_ROOT=str(baseline)),stdout=open(root/'baseline.private.log','w'))
@@ -251,13 +505,26 @@ try:
     start();role_checks('baseline')
     observed(Path(__file__).with_name('discussion_geometry.py'),'baseline-geometry','baseline')
     stop()
-    # PR103: the baseline is the published PR102 product, in which the PR100 overlap is fixed. Its writes must PASS;
-    # the new message actions are absent there and are proven only on candidate/reinstall (message_action_checks).
+    # The published114 baseline already contains messages, task-open and communication checks.
+    # Candidate/reinstall retain all current checks and add the R0 navigation acceptance.
     start()
     write_checks('baseline_repeat')
     report['steps']['baseline_writes']='PASS'
     stop()
     elapsed('baseline_reproduction')
+    upgrade_before=upgrade_probe('published120-before')
+    # ADR-0010 and later candidates (R5a 2026112400) upgrade over the reproduced published R1/R2 baseline.
+    adr0010 = report['components']['local/kbacompany']['version'] in (2026112301, 2026112400, 2026112401)
+    if adr0010:
+        upgrade_before = reproduce_r1r2_baseline(upgrade_before)
+    # R5a and R5c (2026112400, 2026112401) both upgrade over the published #197 source (2026112301).
+    r5a = report['components']['local/kbacompany']['version'] in (2026112400, 2026112401)
+    if r5a:
+        upgrade_before = reproduce_r5a_baseline(upgrade_before)
+    # R5c (2026112401) upgrades from the accepted R5a (2026112400), not directly from #197.
+    r5c = report['components']['local/kbacompany']['version'] == 2026112401
+    if r5c:
+        upgrade_before = reproduce_accepted_r5a(upgrade_before)
     before=state(); snapshot=root/'snapshot'; snapshot.mkdir()
     baseline_urls=(ev/'p02-urls.json').read_bytes()
     shutil.copytree(core,snapshot/'code'); shutil.copytree(root/'data',snapshot/'data')
@@ -267,9 +534,24 @@ try:
     report['steps']['snapshot_code_db_files']='PASS'
     elapsed('snapshot_code_db_files')
     install()
+    from daily_reports_upgrade_policy import upgraded,unchanged
+    upgrade_after=upgrade_probe('candidate-upgraded');upgraded(upgrade_before,upgrade_after)
+    cmd(['php',core/'admin/cli/upgrade.php','--non-interactive'],stdout=subprocess.DEVNULL)
+    unchanged(upgrade_after,upgrade_probe('candidate-upgrade-repeat'))
+    fresh_upgrade_schema(upgrade_after)
+    report['upgrade_transition'] = [upgrade_before['version'], upgrade_after['version']]
+    if r5c:
+        upgrade_step = 'accepted_r5a_2400_to_2401_upgrade_repeat_fresh_schema'
+    elif r5a:
+        upgrade_step = 'published197_upgrade_repeat_fresh_schema'
+    else:
+        upgrade_step = 'published_r1r2_upgrade_repeat_fresh_schema' if adr0010 else 'published120_upgrade_repeat_fresh_schema'
+    report['steps'][upgrade_step] = 'PASS'
     try:smoke('candidate');report['steps']['candidate_install_smoke']='PASS'
     except Exception as e:report['steps']['candidate_install_smoke']='FAIL: '+str(e)[:160]
     elapsed('install_and_smoke')
+    if r5c:
+        reminder_cron(); elapsed('reminder_cron')
     # Full restore, not just code downgrade. No running HTTP process while restoring.
     stop(); shutil.rmtree(core); shutil.copytree(snapshot/'code',core)
     shutil.rmtree(root/'data'); shutil.copytree(snapshot/'data',root/'data')

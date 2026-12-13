@@ -1,0 +1,19 @@
+{
+  "fixture_id": "N36_non_ascii_digits_date",
+  "fixture_version": "0.1.1",
+  "description": "as_of written with Arabic-Indic digits (U+0660-U+0669): RFC 3339 DIGIT is ASCII 0-9 only.",
+  "expect": {
+    "valid": false,
+    "violations": [
+      "SCHEMA_FORMAT"
+    ]
+  },
+  "base": "P01_hybrid_ab",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/as_of",
+      "value": "\u0662\u0660\u0662\u0666-\u0661\u0661-\u0662\u0660T\u0660\u0660:\u0660\u0660:\u0660\u0660Z"
+    }
+  ]
+}

@@ -269,7 +269,7 @@ if($action!=='') {
             else{task_service::add_result_attachment($uuid,$actor,$selected,$_FILES[$key]);$tab='result';}
         }else if($action==='attachmentdelete'){task_service::delete_attachment($uuid,$actor,$selected,$values['filename']);$tab='files';}
         else if($action==='resultattachmentdelete'){task_service::delete_result_attachment($uuid,$actor,$selected,$values['filename']);$tab='result';}
-        else if($action==='discussionpost'){task_service::post_discussion_message($uuid,$actor,$selected,optional_param('message','',PARAM_RAW),$_FILES['discussionattachment']??null);$tab='discussion';}
+        else if($action==='discussionpost'){task_service::post_discussion_message($uuid,$actor,$selected,optional_param('message','',PARAM_RAW),$_FILES['discussionattachment']??null,optional_param('replytouuid','',PARAM_ALPHANUMEXT));$tab='discussion';}
         else if($action==='discussionedit'||$action==='discussionwithdraw'){
             if($action==='discussionwithdraw' && !optional_param('confirmwithdraw',false,PARAM_BOOL)){
                 throw new moodle_exception('tui_confirm_required','local_kbacompany');
@@ -358,12 +358,22 @@ $PAGE->set_title(ui::tr('taskcenter_title'));
 $PAGE->set_heading(ui::tr('pluginname'));
 $PAGE->requires->js(new moodle_url('/local/kbacompany/js/task_ui.js'));
 $PAGE->requires->js(new moodle_url('/local/kbacompany/js/task_discussion.js'));
+// Task opened event: only a successfully rendered card on GET; the POST is sent by the client once visible.
+$recordopen = $view === 'detail' && $method === 'GET' && $action === '' && $selected !== '';
+if ($recordopen) { $PAGE->requires->js(new moodle_url('/local/kbacompany/js/task_open.js')); }
 $shell=\local_kbacompany\local\bms_page_shell_service::begin($uuid,$actor,'tasks',ui::tr('taskcenter_title'));
 echo html_writer::start_div((\local_kbacompany\local\bms24_shell_service::is_enabled() ? 'bms-tui bms24-task-center' : 'bms-tui') .
     ($view==='list'?' bms24-task-listing':''),
     ['data-task-create-url'=>ui::url($uuid,['view'=>'create'])->out(false)]);
 if($error!==''){echo html_writer::div(s($error),'alert alert-danger',['role'=>'alert']);}
 if($view==='list'){
+    // ADR-0009 R0: «Отчёт» on phones (<576px), full name elsewhere; aria-label keeps the full name for screen readers.
+    $dailyreportlabel = get_string('dailyreports_button', 'local_kbacompany');
+    echo html_writer::div(html_writer::link(
+        new moodle_url('/local/kbacompany/daily_report.php', ['uuid'=>$uuid]),
+        html_writer::span(s($dailyreportlabel), 'd-none d-sm-inline')
+        . html_writer::span(s(get_string('dailyreports_button_short', 'local_kbacompany')), 'd-sm-none', ['aria-hidden'=>'true']),
+        ['class'=>'btn btn-outline-secondary', 'aria-label'=>$dailyreportlabel, 'title'=>$dailyreportlabel]), 'mb-3');
     $queryfilters = $filters;
     if ($display === 'deadlines') { $queryfilters['deadlineview'] = true; }
     $list=task_service::list_page($uuid,$actor,$queryfilters,optional_param('page',0,PARAM_INT));
@@ -451,7 +461,14 @@ if($view==='list'){
     if(!$valid||!in_array($operation,$confirmops,true)){echo html_writer::div(ui::tr('taskcenter_permission'),'alert alert-warning');echo ui::link(ui::url($uuid,['task'=>$selected]),ui::tr('tui_back_record'));}
     else{echo ui::action_form($uuid,$model,$operation,$values,$errors,$requestkey);}
 }else if($view==='detail'){
+    // Presentation-only reply target; the canonical service re-validates thread and status on POST.
+    $values['discussion_reply']=optional_param('reply','',PARAM_ALPHANUMEXT);
     echo ui::detail($uuid,$model,$tab,$permissions,$values);
+    if ($recordopen) {
+        echo html_writer::span('', '', ['hidden'=>'hidden', 'data-bms-task-open'=>'1',
+            'data-endpoint'=>(new moodle_url('/local/kbacompany/task_open.php'))->out(false),
+            'data-company'=>$uuid, 'data-task'=>(string)$model['selected']['uuid'], 'data-sesskey'=>sesskey()]);
+    }
 }else{
     require(__DIR__.'/templates/task_sources.php');
 }

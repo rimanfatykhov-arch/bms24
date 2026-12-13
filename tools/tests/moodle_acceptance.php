@@ -108,8 +108,14 @@ if (in_array($mode, ['seed', 'verify', 'snapshot', 'corporate-seed', 'corporate-
     }
     if ($mode === 'seed') {
         $fixtures = [];
-        foreach (['local_kbacompany_task', 'local_kbacompany_deviation', 'local_kbacompany_doc',
-                'local_kbacompany_member', 'local_kbacompany_empcomp'] as $table) {
+        $dbman = $DB->get_manager();
+        $reportuuids = [];
+        $versionuuids = [];
+        $reporttables = array_values(array_filter(['local_kbacompany_dreport', 'local_kbacompany_dreportver',
+                'local_kbacompany_dreportset', 'local_kbacompany_dreportcc'],
+            static function(string $t) use ($dbman): bool { return $dbman->table_exists($t); }));
+        foreach (array_merge(['local_kbacompany_task', 'local_kbacompany_deviation', 'local_kbacompany_doc',
+                'local_kbacompany_member', 'local_kbacompany_empcomp'], $reporttables) as $table) {
             $columns = $DB->get_columns($table, false);
             foreach (['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'] as $tenant) {
                 $row = new stdClass();
@@ -134,11 +140,33 @@ if (in_array($mode, ['seed', 'verify', 'snapshot', 'corporate-seed', 'corporate-
                     $row->content = 'Original published content';
                     $row->doctype = 'procedure';
                 }
+                if ($table === 'local_kbacompany_dreport') {
+                    $row->userid = 2;
+                    $row->reportday = '2026-11-20';
+                    $row->timezone = 'Europe/Moscow';
+                    $row->status = 'submitted';
+                    $row->revision = 1;
+                    $row->timecreated = 1763625600;
+                    $row->timemodified = 1763629200;
+                }
+                if ($table === 'local_kbacompany_dreportver' || $table === 'local_kbacompany_dreportcc') {
+                    // Linked to this tenant's seeded report so the unique report/version keys stay distinct.
+                    $row->reportuuid = $reportuuids[$tenant];
+                }
+                if ($table === 'local_kbacompany_dreportver') {
+                    $row->versionno = 1;
+                }
+                if ($table === 'local_kbacompany_dreportcc') {
+                    $row->versionuuid = $versionuuids[$tenant];
+                    $row->userid = 2;
+                }
                 if ($table === 'local_kbacompany_empcomp') {
                     $row->currentlevel = 2;
                     $row->evidence = 'Synthetic competency evidence';
                 }
                 $id = $DB->insert_record($table, $row);
+                if ($table === 'local_kbacompany_dreport') { $reportuuids[$tenant] = $row->uuid; }
+                if ($table === 'local_kbacompany_dreportver') { $versionuuids[$tenant] = $row->uuid; }
                 $actual = (array)$DB->get_record($table, ['id' => $id], '*', MUST_EXIST);
                 $fixtures[] = ['table' => $table, 'id' => $id, 'row' => $actual];
                 if ($table === 'local_kbacompany_doc') {
@@ -153,7 +181,7 @@ if (in_array($mode, ['seed', 'verify', 'snapshot', 'corporate-seed', 'corporate-
             }
         }
         write_json($output, $fixtures);
-        echo 'PASS seeded ' . count($fixtures) . " synthetic task/deviation/document-history/membership/competency rows across two tenant UUIDs; not an ACL test\n";
+        echo 'PASS seeded ' . count($fixtures) . " synthetic task/deviation/document-history/membership/competency/daily-report rows across two tenant UUIDs; not an ACL test\n";
         exit(0);
     }
     $fixtures = json_decode(file_get_contents($output), true, 512, JSON_THROW_ON_ERROR);
@@ -246,7 +274,15 @@ $scenarios = ['fresh' => null, 'from1645' => $main, 'from1879' => $import,
         'frompr580904' => 'd3a16c3d08b9b10ac7edc32658157aa7f237e9a0',
         'frompr590905' => '2446347adf26ebb9e1520414a65c89e930dadba2',
         'frompr650906' => '4e5482df3d5bd8fd4cc604c070ed8728e7c0fc17',
-        'frompr671001' => '34763fd4b8980d36bf6de0a309a7737693e9e3dc'];
+        'frompr671001' => '34763fd4b8980d36bf6de0a309a7737693e9e3dc',
+        // Published source (#197 head 48eba88, ZIP SHA256 22c541a7…b4b9e, local_kbacompany 2026112301; Codex task in
+        // #172, 27.11.2026): daily-report rows seeded there must survive the R5a upgrade unchanged, and the upgraded
+        // schema must equal a fresh install.
+        'fromprod2026112301' => '48eba88dbccf37f826e57a35636e11bdade12b32',
+        // Published production source after R5a (#172 head 6cd6c35 = main 74e00c4, local_kbacompany 2026112400):
+        // the R5c step 2026112400 -> 2026112401 registers only a task and a message provider; seeded rows and the
+        // schema must stay unchanged, the upgraded schema must equal a fresh install, and a repeat is a no-op.
+        'fromprod2026112400' => '6cd6c3553fb49958c14a73248b9cc6cbedd8b9f7'];
 if ($productionprofile) { $scenarios = ['fresh'=>null, 'fromprod1878'=>'a87252b642e5796c6d84105dd448d51d9a5b5241']; }
 if ($standard) {
     $report['not_covered'][] = 'historical upgrades and full PHPUnit suites (separate mandatory FULL)';
@@ -362,6 +398,24 @@ foreach ($scenarios as $name => $historical) {
             }
             if (!$step('upgrade', [PHP_BINARY, $core . '/admin/cli/upgrade.php', '--non-interactive'])) {
                 throw new RuntimeException('Actual Moodle upgrade failed');
+            }
+            if ($name === 'fromprod2026112301' || $name === 'fromprod2026112400') {
+                // Safe repeat: a second upgrade run over the upgraded site must be a clean no-op.
+                $step('upgrade-repeat', [PHP_BINARY, $core . '/admin/cli/upgrade.php', '--non-interactive']);
+                // R5c: the reminder task is registered by the upgrade and runs through the real Moodle scheduled-task
+                // runner, twice in a row. The CLI exits 0 even when a task throws, so the log must say it completed.
+                foreach ([1, 2] as $run) {
+                    $label = 'cron-dailyreport-reminder-' . $run;
+                    $log = $logs . '/' . $name . '-' . $label . '.log';
+                    $code = command([PHP_BINARY, $core . '/admin/cli/scheduled_task.php',
+                        '--execute=\local_kbacompany\task\send_daily_report_reminders'], $core, $log);
+                    $text = is_file($log) ? (string)file_get_contents($log) : '';
+                    $ok = $code === 0 && strpos($text, 'Scheduled task complete') !== false
+                        && strpos($text, 'Scheduled task failed') === false;
+                    $entry['steps'][$label] = ['status' => $ok ? 'PASS' : 'FAIL', 'exit_code' => $code];
+                    echo $name . '/' . $label . ': ' . ($ok ? 'PASS' : 'FAIL') . "
+";
+                }
             }
         }
         $step('candidate-schema', [PHP_BINARY, $core . '/admin/cli/check_database_schema.php']);
@@ -480,7 +534,27 @@ if ($fresh) {
         $focused = ['communication_service_test', 'communication_center_service_test',
             'communication_live_service_test', 'task_service_test',
             'membership_revocation_test', 'pr48_tenant_isolation_test',
-            'task_manager_workspace1853_test', 'task_manager_access_regression_test'];
+            'task_manager_workspace1853_test', 'task_manager_access_regression_test',
+            // ADR-0009 R0: daily reports navigation and the updated recurring-route order contract.
+            'bms_daily_reports_navigation_test', 'bms_recurring_navigation_test',
+            // ADR-0009 R1: saved drafts, idempotent immutable submissions, snapshots, reviewer, isolation.
+            'daily_report_store_service_test', 'daily_report_service_test',
+            // ADR-0009 R2: version-bound decisions, ratings, rework, reassignment, no self review.
+            'daily_report_review_service_test',
+            // ADR-0005 fresh default (PR #124 finding P1).
+            'corporate_member_default_adr0005_test',
+            // ADR-0010: reviewer by org chart, self review at the top, manager visibility, copies.
+            'daily_report_reviewer_service_test',
+            // R4 (#168): team for the day, scope, filters, revoked members, drafts closed.
+            'daily_report_team_service_test',
+            // ADR-0011 block 1: monthly summary for managers, read-only, company-scoped.
+            'daily_report_summary_service_test',
+            // R5a: reporting calendar, exceptions, absences (owner decisions K1-K6).
+            'daily_report_calendar_service_test',
+            // R5b: due states, "due by" and the schedule filter (owner decisions K3, K5).
+            'daily_report_due_test',
+            // R5c: morning reminder task (owner decision K4).
+            'daily_report_reminder_test'];
     }
     foreach ($focused as $test) {
         if ($code !== 0) { $report['phpunit'][$test] = 'NOT RUN'; continue; }

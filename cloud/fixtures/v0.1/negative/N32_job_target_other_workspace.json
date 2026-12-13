@@ -1,0 +1,24 @@
+{
+  "fixture_id": "N32_job_target_other_workspace",
+  "fixture_version": "0.1.1",
+  "description": "Provisioning job of workspace B targets the ERP application instance of workspace A.",
+  "expect": {
+    "valid": false,
+    "violations": [
+      "INV_CROSS_WORKSPACE_REFERENCE"
+    ]
+  },
+  "base": "P01_hybrid_ab",
+  "patch": [
+    {
+      "op": "replace",
+      "path": "/registry/provisioning_jobs/0/target_type",
+      "value": "application_instance"
+    },
+    {
+      "op": "replace",
+      "path": "/registry/provisioning_jobs/0/target_id",
+      "value": "20000000-000a-4000-8000-000000000001"
+    }
+  ]
+}

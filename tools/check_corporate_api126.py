@@ -20,7 +20,7 @@ def check_source(root=ROOT):
     if manifest.get('candidate_version') != 2026111100 or not version or int(version.group(1)) != 2026111100:
         errors.append('Corporate local candidate version mismatch')
     paths = [row['path'] for row in entries]
-    if len(paths) != 817 or len(set(paths)) != len(paths):
+    if len(paths) != 819 or len(set(paths)) != len(paths):
         errors.append('Corporate inventory incomplete or duplicated')
     expected_changes = [row for row in entries if row['status'] != 'unchanged']
     if manifest['reviewed_changes'] != expected_changes:

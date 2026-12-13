@@ -31,14 +31,22 @@ def verify(root, expected):
         raise ValueError('Source manifest mismatch: ' + ', '.join(changed))
     return digest(json.dumps(actual, sort_keys=True, separators=(',', ':')).encode())
 
+def check_file_set(before, manifest):
+    """The 830 base files are never deleted; a new file is accepted only when it is
+    listed exactly in added_paths (reviewed #219 empty-state service and its test)."""
+    added = sorted(set(manifest['files']) - set(before))
+    if (len(before) != 830 or not set(before) <= set(manifest['files'])
+            or added != manifest.get('added_paths', [])
+            or manifest.get('file_count') != len(manifest['files'])):
+        raise ValueError('Unexpected added/deleted source files')
+
 def build(output):
     before = json.loads((ROOT / 'docs/release/corporate2613-manifest.json').read_text())['files']
     manifest = json.loads((ROOT / 'release/corporate2613/manifest.json').read_text())
     patch = ROOT / 'release/corporate2613/compatibility.patch'
     if manifest['base_sha'] != SOURCE or digest(patch.read_bytes()) != manifest['patch_sha256']:
         raise ValueError('Unreviewed base or patch')
-    if set(before) != set(manifest['files']) or len(before) != 830:
-        raise ValueError('Unexpected added/deleted source files')
+    check_file_set(before, manifest)
     changed = sorted(p for p in before if before[p] != manifest['files'][p])
     if changed != manifest['changed_paths']:
         raise ValueError('Changed-path inventory mismatch')

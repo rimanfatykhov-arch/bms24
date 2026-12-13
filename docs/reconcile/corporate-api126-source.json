@@ -610,13 +610,13 @@
     {
       "path": "local/kbacorporate/lang/en/local_kbacorporate.php",
       "archive_sha256": "6416371f311ff12fb576c7053495f9370b89c3d784a82293401de141cc465302",
-      "source_sha256": "6416371f311ff12fb576c7053495f9370b89c3d784a82293401de141cc465302",
+      "source_sha256": "d002f6969313ef1457c0dd88e620c4cc4a8939f0c3f599762b670322484723ea",
       "status": "modified"
     },
     {
       "path": "local/kbacorporate/lang/ru/local_kbacorporate.php",
       "archive_sha256": "d15bb5728fa6550ecd9396accdf8bdda6490aa9c6e49948cd9f072dfde0acb87",
-      "source_sha256": "d15bb5728fa6550ecd9396accdf8bdda6490aa9c6e49948cd9f072dfde0acb87",
+      "source_sha256": "8e242cf829f184f3ab5c06c2e1253d5b7e596840e4e4e61266232d7ad777851f",
       "status": "modified"
     },
     {
@@ -3352,8 +3352,8 @@
     {
       "path": "local/kbacorporate/implementation.php",
       "archive_sha256": "35e39cf7f3c9c5b793ed84207f75cde76137edee0a38eba04b18c84281d6e4f0",
-      "source_sha256": "35e39cf7f3c9c5b793ed84207f75cde76137edee0a38eba04b18c84281d6e4f0",
-      "status": "unchanged"
+      "source_sha256": "7730c4856aabcd8936936afaacacef68f54206493266fbbf1e66ecf5843b0530",
+      "status": "modified"
     },
     {
       "path": "local/kbacorporate/TEST_REPORT_0.27.1.1.md",
@@ -3436,7 +3436,7 @@
     {
       "path": "local/kbacorporate/db/upgrade.php",
       "archive_sha256": "c1668acbdc0d106a133002ca71e745a1c376b4f9e80a50ea7cad85fa5b071948",
-      "source_sha256": "0e3972020a43537c1524b4c8ade694e3b5df5a9c3563c85fdebf02d70a868374",
+      "source_sha256": "ef39434356106043292de20bf355165961ca07462e9ead6a79f19bbc4b6d5019",
       "status": "modified"
     },
     {
@@ -3460,8 +3460,8 @@
     {
       "path": "local/kbacorporate/db/install.xml",
       "archive_sha256": "7f9e0afa21b3319e38e0171b27ea791f35bfd5f797f1697ca58a0ea54b22a252",
-      "source_sha256": "7f9e0afa21b3319e38e0171b27ea791f35bfd5f797f1697ca58a0ea54b22a252",
-      "status": "unchanged"
+      "source_sha256": "6b90b62780bbc7b29ad7096b94738530b61cc672d9a5d9a498c1466b94e76ac4",
+      "status": "modified"
     },
     {
       "path": "local/kbacorporate/db/tasks.php",
@@ -4911,6 +4911,18 @@
       "archive_sha256": "d029f9631d471fa780403fb03ce7ba1d1014d91fc89e514fb36128c01133d0b6",
       "source_sha256": "d029f9631d471fa780403fb03ce7ba1d1014d91fc89e514fb36128c01133d0b6",
       "status": "unchanged"
+    },
+    {
+      "path": "local/kbacorporate/classes/local/implementation_entry_service.php",
+      "archive_sha256": null,
+      "source_sha256": "41a33f4bcc3a0bf01814c7ca2712666c4b604fa44db6a98b12c034f1fabe933c",
+      "status": "added"
+    },
+    {
+      "path": "local/kbacorporate/tests/implementation_entry_service_test.php",
+      "archive_sha256": null,
+      "source_sha256": "63e54887021ec854b0e808103813003024b9406aa514501508571272c4826a06",
+      "status": "added"
     }
   ],
   "reviewed_changes": [
@@ -4947,13 +4959,13 @@
     {
       "path": "local/kbacorporate/lang/en/local_kbacorporate.php",
       "archive_sha256": "6416371f311ff12fb576c7053495f9370b89c3d784a82293401de141cc465302",
-      "source_sha256": "6416371f311ff12fb576c7053495f9370b89c3d784a82293401de141cc465302",
+      "source_sha256": "d002f6969313ef1457c0dd88e620c4cc4a8939f0c3f599762b670322484723ea",
       "status": "modified"
     },
     {
       "path": "local/kbacorporate/lang/ru/local_kbacorporate.php",
       "archive_sha256": "d15bb5728fa6550ecd9396accdf8bdda6490aa9c6e49948cd9f072dfde0acb87",
-      "source_sha256": "d15bb5728fa6550ecd9396accdf8bdda6490aa9c6e49948cd9f072dfde0acb87",
+      "source_sha256": "8e242cf829f184f3ab5c06c2e1253d5b7e596840e4e4e61266232d7ad777851f",
       "status": "modified"
     },
     {
@@ -5185,15 +5197,27 @@
       "status": "modified"
     },
     {
+      "path": "local/kbacorporate/implementation.php",
+      "archive_sha256": "35e39cf7f3c9c5b793ed84207f75cde76137edee0a38eba04b18c84281d6e4f0",
+      "source_sha256": "7730c4856aabcd8936936afaacacef68f54206493266fbbf1e66ecf5843b0530",
+      "status": "modified"
+    },
+    {
       "path": "local/kbacorporate/db/upgrade.php",
       "archive_sha256": "c1668acbdc0d106a133002ca71e745a1c376b4f9e80a50ea7cad85fa5b071948",
-      "source_sha256": "0e3972020a43537c1524b4c8ade694e3b5df5a9c3563c85fdebf02d70a868374",
+      "source_sha256": "ef39434356106043292de20bf355165961ca07462e9ead6a79f19bbc4b6d5019",
       "status": "modified"
     },
     {
       "path": "local/kbacorporate/db/access.php",
       "archive_sha256": "0d5ef23ed1f6ad47c5ffbd0464d709981f0ffffbc3bc5b0da70de1f259c84951",
       "source_sha256": "0d5ef23ed1f6ad47c5ffbd0464d709981f0ffffbc3bc5b0da70de1f259c84951",
+      "status": "modified"
+    },
+    {
+      "path": "local/kbacorporate/db/install.xml",
+      "archive_sha256": "7f9e0afa21b3319e38e0171b27ea791f35bfd5f797f1697ca58a0ea54b22a252",
+      "source_sha256": "6b90b62780bbc7b29ad7096b94738530b61cc672d9a5d9a498c1466b94e76ac4",
       "status": "modified"
     },
     {
@@ -5312,13 +5336,27 @@
       "archive_sha256": "410de1a0b6794d8446b4daac4b403000c3df37a24f13dafc8286e8b0acf49a80",
       "source_sha256": "824e4ddf9c7a51d0ba239482c08eeca3f296a3b91fa736be742f053adb6e1d7a",
       "status": "added"
+    },
+    {
+      "path": "local/kbacorporate/classes/local/implementation_entry_service.php",
+      "archive_sha256": null,
+      "source_sha256": "41a33f4bcc3a0bf01814c7ca2712666c4b604fa44db6a98b12c034f1fabe933c",
+      "status": "added"
+    },
+    {
+      "path": "local/kbacorporate/tests/implementation_entry_service_test.php",
+      "archive_sha256": null,
+      "source_sha256": "63e54887021ec854b0e808103813003024b9406aa514501508571272c4826a06",
+      "status": "added"
     }
   ],
   "retained_not_in_archive": [],
   "local_patches": [
     "Authorize single-task projection before task query; owner SQL scope for employees",
     "Correct two stale API assertions to 1.26",
-    "Move three standalone fixture scripts from PHPUnit discovery to cli/"
+    "Move three standalone fixture scripts from PHPUnit discovery to cli/",
+    "ADR-0005: fresh XMLDB member.isemployee DEFAULT 0 and the upgrade step 2026111004 (same function and savepoint as the Corporate2613 package)",
+    "Implementation entry (supersedes #19): empty state instead of companynotallowed when the user has no company with full access; company selection moved to implementation_entry_service, no ACL change"
   ],
   "candidate_version": 2026111100,
   "candidate_release": "0.40.13-bms.3",
@@ -5415,6 +5453,16 @@
         "path": "local/kbacorporate/tests/erp_exchange_test.php",
         "before_sha256": "63b7daeceaaf2bdfdf777bf87f93c0b915e074822db12f2c9cc240616876bcc6",
         "after_sha256": "569057a26f010c5bf3a4c657478da4bc3d7d748f1f1effe5a2fb2cb1ddd639dc"
+      },
+      {
+        "path": "local/kbacorporate/db/install.xml",
+        "before_sha256": "7f9e0afa21b3319e38e0171b27ea791f35bfd5f797f1697ca58a0ea54b22a252",
+        "after_sha256": "6b90b62780bbc7b29ad7096b94738530b61cc672d9a5d9a498c1466b94e76ac4"
+      },
+      {
+        "path": "local/kbacorporate/db/upgrade.php",
+        "before_sha256": "0e3972020a43537c1524b4c8ade694e3b5df5a9c3563c85fdebf02d70a868374",
+        "after_sha256": "ef39434356106043292de20bf355165961ca07462e9ead6a79f19bbc4b6d5019"
       }
     ]
   }

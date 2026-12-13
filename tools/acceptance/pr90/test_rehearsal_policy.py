@@ -27,6 +27,16 @@ def menu_report(mode='owned'):
         'loaded_css':[{'status':200,'sha256':'a'*64}] if mode=='owned' else []}
 
 class RehearsalPolicyTest(unittest.TestCase):
+    def test_retained_center_attachment_requires_exact_fixture_bytes(self):
+        import hashlib
+        import contract
+        token='012345abcdef'
+        digest=hashlib.sha256(('communication center attachment %s\n' % token).encode()).hexdigest()
+        self.assertEqual(digest,contract.expected_sha('cc-'+token+'.txt'))
+        self.assertNotEqual(hashlib.sha256(b'wrong bytes').hexdigest(),contract.expected_sha('cc-'+token+'.txt'))
+        for name in ['cc-012345abcdeg.txt','cc-012345abcdef.txt.exe','cc-.txt','unknown.txt']:
+            self.assertIsNone(contract.expected_sha(name))
+
     def test_discussion_panels_are_phase_bound_and_history_required(self):
         source=SOURCE.parents[1]/'discussion_button.py'
         tree=ast.parse(source.read_text())
@@ -35,7 +45,7 @@ class RehearsalPolicyTest(unittest.TestCase):
         validate=ns['validate_panels']
         for phase in ('baseline','rollback','candidate','reinstall'):
             for mode in ('owned','legacy'):
-                recent=int(phase in ('baseline','rollback') and mode=='owned')
+                recent=0
                 good=[phase,mode,1,recent,True,200,True,1,2]
                 validate(*good)
                 for index,value in ((2,0),(2,2),(3,1-recent),(4,False),(5,500),(5,302),(6,False),(7,0),(8,0)):
@@ -91,9 +101,31 @@ class RehearsalPolicyTest(unittest.TestCase):
 
     def test_baseline_validator_pin_is_independent_of_product(self):
         origins=json.loads(SOURCE.with_name('origins.json').read_text())
-        self.assertEqual(origins['baseline_validator'],'0740524acd9e8e7eeada05374b27a1089f142dd3')
+        self.assertEqual(origins['baseline_validator'],'f7b4c09e69b6fd10c293394b49c136c6dc200104')
         self.assertNotEqual(origins['baseline_validator'],origins['main'])
-        self.assertIn("BASE!='d35350954146867f80877bcea4729c31477d16d3'",SOURCE.read_text())
+        self.assertIn("BASE!='9736452cd91145f3bfd6467cfecfca1ba7ceadce'",SOURCE.read_text())
+
+    def test_integration_pin_includes_corporate125_without_changing_deployed_baseline(self):
+        source=SOURCE.read_text()
+        self.assertIn("INTEGRATION_BASE='fbf36ed350732b46a232a56a216b3d78c733da34'",source)
+        self.assertIn("git_ok('merge-base','--is-ancestor',INTEGRATION_BASE",source)
+        self.assertNotIn("manifest['source']['base']!=INTEGRATION_BASE",source)
+        self.assertNotIn("INTEGRATION_BASE='2739a5d3986b71893979f2f3178b2063a7fa4780'",source)
+
+    def test_published120_baseline_pair_and_full_checkset_fail_closed(self):
+        node=next(n for n in TREE.body if isinstance(n,ast.FunctionDef) and n.name=='validate_baseline_pair')
+        checks=json.loads((SOURCE.parents[3]/'docs/reconcile/r1r2-baseline-browser-checkset.json').read_text())['checks']
+        ns={'BASELINE_VALIDATOR':'f7b4c09e69b6fd10c293394b49c136c6dc200104',
+            'BASELINE_TREE':'314bdd6bfecbe860168fc0d1875aeab429a1d787','BASELINE_CHECKS':checks}
+        exec(compile(ast.Module(body=[node],type_ignores=[]),str(SOURCE),'exec'),ns)
+        valid=['9736452cd91145f3bfd6467cfecfca1ba7ceadce',ns['BASELINE_VALIDATOR'],
+            ns['BASELINE_TREE'],ns['BASELINE_TREE'],checks]
+        ns['validate_baseline_pair'](*valid)
+        for index,bad,reason in [(0,'0'*40,'product SHA'),(1,'0'*40,'validator SHA'),
+                (2,'0'*40,'product tree'),(3,'0'*40,'validator tree'),
+                (4,checks[:-1],'checkset'),(4,checks+['fake'],'checkset'),(4,[],'checkset'),(4,None,'checkset')]:
+            args=valid.copy();args[index]=bad
+            with self.assertRaisesRegex(RuntimeError,reason):ns['validate_baseline_pair'](*args)
         source=SOURCE.read_text()
         self.assertIn("validator/'tools/ci/browser_acceptance.py'",source)
         self.assertIn("actualvalidator!=BASELINE_VALIDATOR",source)

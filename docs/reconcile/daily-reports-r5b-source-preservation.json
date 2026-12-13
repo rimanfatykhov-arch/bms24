@@ -1,0 +1,20 @@
+{
+  "scope": "exact intentional source updates; not runtime or release acceptance",
+  "base_sha": "39ac960a12aea810bf85552991f618737c6b62d8 (main with #187 terminology and FIN-W2 #186; R5b block after the FIN-W2 block)",
+  "normalization": "CRLF to LF only",
+  "previous_evidence": "docs/reconcile/finance-workspace-fin-w2-source-preservation.json",
+  "decision": "docs/daily-reports/R5_REPORTING_CALENDAR_PROPOSAL.md (owner decisions K3, K5, 24.11.2026; PR #170)",
+  "change": "Append the daily reports R5b block (due states and \"due by\": dailyreports_due_*) after the FIN-W2 block. Retain all preceding keys.",
+  "files": [
+    {
+      "path": "local/kbacompany/lang/en/local_kbacompany.php",
+      "before_sha256_lf": "2d98947bc7704184d2a31887380d087f6266449f9ef3c8d813b6234096ad804e",
+      "after_sha256_lf": "0fb0bc866fd583d4ed34f3af82db2848e7a66075c3c0fbfc6ec3fa5fbb34ba83"
+    },
+    {
+      "path": "local/kbacompany/lang/ru/local_kbacompany.php",
+      "before_sha256_lf": "6b60dd6f8a4b278fe9027d05790304ba708e7addbd3ea8a35ce403910b6cda19",
+      "after_sha256_lf": "447fac9ab0575b5ba65ccc616e71ead0f1b111daf6058124c606439bbc1826a8"
+    }
+  ]
+}

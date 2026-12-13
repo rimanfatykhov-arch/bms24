@@ -13,7 +13,9 @@ REVIEWED_UPDATES = {'.github/workflows/prepare-release.yml', 'docs/00_MASTER_CON
 # Exact reviewed blobs, not a blanket exemption for future edits.
 REVIEWED_DOC_CONTENT = {
     'docs/DEVELOPMENT_WORKFLOW.md': '555a050f9edb7a513b55d6a5e22063eaf768f94b',
-    'docs/05_RELEASE_QA_STANDARD.md': '47b200efa4aefa2f062874afdc78e3e58848d1f4',
+    # Release Conveyor v1 (PR #144): two-line pointer to the new standard, reviewed by the owner.
+    # Exact blob, not an exemption: any further edit to this document fails the gate again.
+    'docs/05_RELEASE_QA_STANDARD.md': '3d6843aa099ad18fb1359beabea01ff472419196',
 }
 
 def check(root=ROOT):
@@ -52,7 +54,7 @@ def check(root=ROOT):
             errors.append('missing inventoried dependency: ' + dep['source_path'])
     version = (root / 'local/kbacompany/version.php').read_text(encoding='utf-8')
     service = (root / 'local/kbacompany/classes/local/task_rc30_acceptance_service.php').read_text(encoding='utf-8')
-    if not re.search(r'\$plugin->version\s*=\s*2026111100;', version) or not re.search(r'EXPECTED_PLUGIN_VERSION\s*=\s*2026111100;', service):
+    if not re.search(r'\$plugin->version\s*=\s*2026112401;', version) or not re.search(r'EXPECTED_PLUGIN_VERSION\s*=\s*2026112401;', service):
         errors.append('candidate/acceptance version drift')
     return errors
 
