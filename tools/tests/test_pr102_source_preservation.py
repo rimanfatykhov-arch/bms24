@@ -1,4 +1,5 @@
 """Exact hash exceptions must not become path exemptions."""
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -49,6 +50,9 @@ class SourcePreservationTest(unittest.TestCase):
         paths.update(self.plan['unchanged_schema_hashes'])
         paths.update([str(planpath), 'docs/reconcile/PR53_RELEASE_NOTES_0902_HISTORICAL.md',
             'local/kbacompany/db/upgrade.php', 'tools/tests/moodle_acceptance.php'])
+        ledger = ROOT / gate.LEDGER_DIR
+        if ledger.is_dir():
+            paths.update(p.relative_to(ROOT).as_posix() for p in ledger.iterdir() if p.is_file())
         for name in paths:
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -66,6 +70,16 @@ class SourcePreservationTest(unittest.TestCase):
         self.reviewed = list(latest.values())
         self.assertEqual([], gate.check(self.root), 'exact candidate must first pass')
 
+    def reviewed_digest(self, name):
+        """Whole-file digest; for a language file, the digest of its frozen prefix before the ledger blocks."""
+        lang = {path: lang for lang, path in gate.LANG_PATHS.items()}.get(name)
+        if lang is None:
+            return gate.digest(self.root / name)
+        errors = []
+        base = gate.lang_base(self.root, lang, gate.load_followups(self.root, errors), errors)
+        self.assertEqual([], errors)
+        return hashlib.sha256(base).hexdigest()
+
     def assert_mutation_blocked(self, name, prefix):
         path = self.root / name
         original = path.read_bytes()
@@ -78,7 +92,7 @@ class SourcePreservationTest(unittest.TestCase):
     def test_exact_review_evidence_matches_candidate(self):
         for row in self.reviewed:
             with self.subTest(path=row['path']):
-                self.assertEqual(row['after_sha256_lf'], gate.digest(self.root / row['path']))
+                self.assertEqual(row['after_sha256_lf'], self.reviewed_digest(row['path']))
 
     def test_every_reviewed_path_still_rejects_unreviewed_changes(self):
         for row in self.reviewed:

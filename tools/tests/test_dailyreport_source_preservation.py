@@ -130,7 +130,11 @@ def lang_bytes(lang):
     exactly: the current file must hash to after_sha256_lf and the reverted file to before_sha256_lf.
     """
     name=f'local/kbacompany/lang/{lang}/local_kbacompany.php'
-    data=(ROOT/name).read_bytes().replace(b'\r\n',b'\n')
+    # Ledger blocks (docs/reconcile/followups) follow the frozen chain and are verified by the gate itself;
+    # the append-only chain below is checked on the frozen reviewed prefix.
+    ledger_errors=[]
+    data=gate.lang_base(ROOT,lang,gate.load_followups(ROOT,ledger_errors),ledger_errors)
+    assert data is not None and not ledger_errors,ledger_errors
     row=next(r for r in _TER['files'] if r['path']==name)
     # Blocks appended after #187 (FIN-W2) are not part of the terminology file: bind #187 to the prefix before them.
     tail=b''
@@ -316,7 +320,7 @@ class Preservation(unittest.TestCase):
     def test_exact_candidate_passes(self): self.assertEqual([],gate.check(ROOT))
 
     def test_mutation_of_either_language_is_rejected(self):
-        original=gate.digest
+        original=gate.read_lf
         for lang in PUBLISHED:
             path=ROOT/f'local/kbacompany/lang/{lang}/local_kbacompany.php'
             for mutation in [lambda b:b+b'\n// unexpected',lambda b:b.replace(b'dailyreport_title',b'overridden_key',1),
@@ -324,8 +328,8 @@ class Preservation(unittest.TestCase):
                              lambda b:b.replace(b'dailyreports_button',b'dailyreports_other',1),
                              lambda b:b.replace(b'communicationcenter_openplan',b'overridden_key',1),
                              lambda b:b.replace(b'bms24_menu_close',b'overridden_key',1)]:
-                changed=hashlib.sha256(mutation(path.read_bytes().replace(b'\r\n',b'\n'))).hexdigest()
-                with patch.object(gate,'digest',side_effect=lambda p: changed if p==path else original(p)):
+                changed=mutation(path.read_bytes().replace(b'\r\n',b'\n'))
+                with patch.object(gate,'read_lf',side_effect=lambda p: changed if p==path else original(p)):
                     self.assertIn('parent source lost: '+path.relative_to(ROOT).as_posix(),gate.check(ROOT))
 
     def test_block_order_and_override_mutations_fail_the_structure_check(self):

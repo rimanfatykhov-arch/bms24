@@ -6,8 +6,106 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+def read_lf(path):
+    return path.read_bytes().replace(b'\r\n', b'\n')
 def digest(path):
-    return hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+    return hashlib.sha256(read_lf(path)).hexdigest()
+
+# Follow-up ledger (OWN-20261213-RELEASE-TRAIN, rule 3): one JSON file per line in docs/reconcile/followups/
+# instead of one more entry in the serial list inside check(). Strictness is unchanged: every byte of a guarded
+# file is still bound by an exact reviewed hash. See docs/reconcile/FOLLOWUP_LEDGER.md.
+LEDGER_DIR = 'docs/reconcile/followups'
+LANG_PATHS = {'en': 'local/kbacompany/lang/en/local_kbacompany.php',
+              'ru': 'local/kbacompany/lang/ru/local_kbacompany.php'}
+_ENTRY_KEYS = {'id', 'decision', 'change', 'lang_block', 'files'}
+_SHA = re.compile(r'[0-9a-f]{64}')
+def string_keys(blob):
+    return re.findall(rb"^\$string\['([^']+)'\]", blob, re.M)
+def load_followups(root, errors):
+    """Read and validate every ledger entry; an invalid entry is an error, never a skipped file."""
+    entries = []
+    folder = root / LEDGER_DIR
+    if not folder.is_dir():
+        return entries
+    for path in sorted(folder.iterdir()):
+        if path.name == 'README.md':
+            continue
+        label = LEDGER_DIR + '/' + path.name
+        if path.is_symlink() or not path.is_file() or path.suffix != '.json':
+            errors.append('followup ledger: unexpected entry ' + label); continue
+        try:
+            entry = json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            errors.append('followup ledger: unreadable ' + label); continue
+        if not isinstance(entry, dict) or set(entry) - _ENTRY_KEYS or entry.get('id') != path.stem \
+                or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', path.stem) \
+                or not isinstance(entry.get('decision'), str) or not entry['decision'].strip() \
+                or not ({'lang_block', 'files'} & set(entry)):
+            errors.append('followup ledger: malformed ' + label); continue
+        block = entry.get('lang_block')
+        if block is not None:
+            ok = isinstance(block, dict) and set(block) == {'marker', 'keys', 'sha256_lf'} \
+                and isinstance(block['marker'], str) and block['marker'].startswith('// ') \
+                and '\n' not in block['marker'] and '\r' not in block['marker'] \
+                and isinstance(block['keys'], list) and block['keys'] \
+                and all(isinstance(k, str) and k for k in block['keys']) \
+                and len(set(block['keys'])) == len(block['keys']) \
+                and isinstance(block['sha256_lf'], dict) and set(block['sha256_lf']) == set(LANG_PATHS) \
+                and all(isinstance(v, str) and _SHA.fullmatch(v) for v in block['sha256_lf'].values())
+            if not ok:
+                errors.append('followup ledger: malformed lang_block ' + label); continue
+        files = entry.get('files')
+        if files is not None:
+            ok = isinstance(files, dict) and files \
+                and all(isinstance(k, str) and isinstance(v, str) and _SHA.fullmatch(v) for k, v in files.items()) \
+                and not (set(files) & set(LANG_PATHS.values()))
+            if not ok:
+                errors.append('followup ledger: malformed files ' + label); continue
+        entries.append(entry)
+    markers = [e['lang_block']['marker'] for e in entries if e.get('lang_block')]
+    if len(set(markers)) != len(markers):
+        errors.append('followup ledger: duplicate lang block marker')
+    return entries
+def lang_base(root, lang, entries, errors):
+    """Return the LF bytes of the frozen reviewed prefix of a language file, or None if its tail is not exactly
+    the set of ledger blocks (each once, any order, nothing else)."""
+    name = LANG_PATHS[lang]
+    data = read_lf(root / name)
+    blocks = {e['lang_block']['marker'].encode('utf-8'): e for e in entries if e.get('lang_block')}
+    if not blocks:
+        return data
+    cuts = []
+    for marker in blocks:
+        needle = b'\n' + marker + b'\n'
+        start = data.find(needle)
+        while start != -1:
+            cuts.append((start + 1, marker))
+            start = data.find(needle, start + 1)
+    cuts.sort()
+    found = [marker for _, marker in cuts]
+    problems = []
+    if sorted(found) != sorted(blocks):
+        problems.append('blocks present do not match the ledger exactly once each')
+    if not cuts:
+        errors.append('followup ledger: %s: %s' % (name, problems[0])); return None
+    base = data[:cuts[0][0]]
+    basekeys = set(string_keys(base))
+    seen = set()
+    for index, (offset, marker) in enumerate(cuts):
+        end = cuts[index + 1][0] if index + 1 < len(cuts) else len(data)
+        segment = data[offset:end]
+        entry = blocks[marker]
+        if hashlib.sha256(segment).hexdigest() != entry['lang_block']['sha256_lf'][lang]:
+            problems.append('block bytes differ from the reviewed hash: ' + entry['id'])
+        segkeys = string_keys(segment)
+        if segkeys != [k.encode('utf-8') for k in entry['lang_block']['keys']]:
+            problems.append('block keys differ from the ledger: ' + entry['id'])
+        if (set(segkeys) & basekeys) or (set(segkeys) & seen):
+            problems.append('block redefines an existing key: ' + entry['id'])
+        seen.update(segkeys)
+    for problem in problems:
+        errors.append('followup ledger: %s: %s' % (name, problem))
+    return None if problems else base
 def check(root=ROOT):
     plan=json.loads((root/'docs/reconcile/pr53-pr56-conflict-map.json').read_text(encoding='utf-8'))
     errors=[]
@@ -162,13 +260,34 @@ def check(root=ROOT):
     reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = '5b321cbd1b83effbbf43c8857056a39652ecd18e94dea48784e274c087188d97'
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
+    # Follow-up ledger: whole-file hashes for paths claimed by exactly one entry, and language blocks.
+    entries=load_followups(root, errors)
+    lang_of={name: lang for lang, name in LANG_PATHS.items()}
+    claimed={}
+    for entry in entries:
+        for name, value in (entry.get('files') or {}).items():
+            if name in claimed:
+                errors.append('followup ledger: path claimed by two entries: '+name)
+            claimed[name]=value
+    planpaths={row['path'] for row in plan['rows']}
+    for name in claimed:
+        if name not in planpaths:
+            errors.append('followup ledger: path is not a guarded parent source: '+name)
+    reviewed_followup.update(claimed)
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
             errors.append('missing/unsafe source path: '+row['path']); continue
         origin={'select-pr53':'pr53_sha256_lf','preserve-pr56':'pr56_sha256_lf'}.get(row['resolution'])
-        if origin and row['path'] not in reviewed_metadata and digest(path)!=reviewed_followup.get(row['path'], row[origin]):
-            errors.append('parent source lost: '+row['path'])
+        if origin and row['path'] not in reviewed_metadata:
+            if row['path'] in lang_of:
+                # Language files: frozen reviewed prefix + ledger blocks; see lang_base().
+                base=lang_base(root, lang_of[row['path']], entries, errors)
+                actual=None if base is None else hashlib.sha256(base).hexdigest()
+            else:
+                actual=digest(path)
+            if actual!=reviewed_followup.get(row['path'], row[origin]):
+                errors.append('parent source lost: '+row['path'])
     notes=next(r for r in plan['rows'] if r['path']=='local/kbacompany/release/RELEASE_NOTES_RC29_build2026110902.md')
     if digest(root/notes['path'])!=notes['pr56_sha256_lf'] or digest(root/'docs/reconcile/PR53_RELEASE_NOTES_0902_HISTORICAL.md')!=notes['pr53_sha256_lf']:
         errors.append('one historical0902 release note was lost')
