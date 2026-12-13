@@ -1976,6 +1976,30 @@ class ContractTest(unittest.TestCase):
                   'task_open_recorded_once_in_history', 'task_open_server_negatives'):
             self.assertIn(k, names)
 
+    def test_candidate_required_set_never_skips(self):
+        full = c.required_check_names()
+        for scenario, checks in c.SKIPPABLE_SCENARIOS.items():
+            for k in checks:
+                self.assertIn(k, full, scenario)
+        self.assertEqual(c.required_check_names(()), full)
+
+    def test_replay_skip_removes_only_its_scenario_checks(self):
+        full = c.required_check_names()
+        for scenario, checks in c.SKIPPABLE_SCENARIOS.items():
+            with self.subTest(scenario=scenario):
+                left = c.required_check_names((scenario,))
+                self.assertEqual(set(full) - set(left), set(checks))
+                self.assertEqual(len(left), len(set(left)))
+        both = c.required_check_names(tuple(c.SKIPPABLE_SCENARIOS))
+        self.assertIn('moodle_install', both)
+        self.assertIn('access_no_browser_errors', both)
+        self.assertIn('oversize_no_browser_errors', both)
+        self.assertIn('task_tab_run_complete', both)
+
+    def test_unknown_skip_is_refused(self):
+        with self.assertRaises(ValueError):
+            c.required_check_names(('nonexistent',))
+
     def test_oversize_requires_sent_request_effective_limit_and_nothing_stored(self):
         for step, key, val, check in [('compact_oversize', 'request_sent', False, 'oversize_compact_request_sent_and_refused'),
                                       ('limits', 'form_maxbytes', 209715200, 'oversize_php_limit_effective'),

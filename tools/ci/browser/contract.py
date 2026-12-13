@@ -2866,19 +2866,36 @@ def finance_workspace_checks(obs, exitcode=None):
             'finance_gate_and_company_isolation': gate_and_isolation,
             'finance_revocation_closes_workspace': revocation, 'finance_layout_and_browser_errors': layout}
 
-def required_check_names():
-    """Every check a complete BROWSER report must contain (used by browser_acceptance.py and merge_gate.py)."""
-    return (['moodle_install', 'fixtures_companies_A_B'] + list(task_tab_checks({})) + list(attachments_checks({}, {}))
-            + list(access_checks({})) + list(oversize_checks({}, {})) + list(multiattachment_checks({}))
-            + list(message_action_checks({})) + list(task_open_checks({}))
-            + list(communication_center_checks({})) + list(daily_reports_nav_checks({}))
-            + list(daily_reports_flow_checks({})) + list(plan_discussion_checks({})) + list(communication_ux_checks({}))
-            + list(day_feed_checks({}))
-            + list(infocenter_checks({}))
-            + list(notification_bell_checks({}))
-            + list(adaptive_nav_checks({}))
-            + list(office_workspace_checks({}))
-            + list(finance_workspace_checks({})))
+# Scenarios added after an older release (replay targets). Only a replay target may skip them, and it must say so in the
+# report as NOT APPLICABLE. The candidate itself never skips: merge_gate.py calls required_check_names() with no skip.
+SKIPPABLE_SCENARIOS = {
+    'multiattachments': ('multiattachment_complete',),
+    'message_actions': ('message_edit_cancel_unchanged', 'message_edit_saved_synced_with_files',
+                         'message_edit_conflict_keeps_newer_and_draft', 'message_withdraw_requires_confirmation',
+                         'message_withdraw_hides_text_and_files', 'message_actions_no_browser_errors',
+                         'message_actions_server_negatives'),
+}
+
+
+def required_check_names(skip=()):
+    """Every check a complete BROWSER report must contain (used by browser_acceptance.py and merge_gate.py).
+    ``skip`` names scenarios a replay target cannot run; their checks are removed from the required set."""
+    unknown = [s for s in skip if s not in SKIPPABLE_SCENARIOS]
+    if unknown:
+        raise ValueError('unknown skippable scenario: %r' % (unknown,))
+    names = (['moodle_install', 'fixtures_companies_A_B'] + list(task_tab_checks({})) + list(attachments_checks({}, {}))
+             + list(access_checks({})) + list(oversize_checks({}, {})) + list(multiattachment_checks({}))
+             + list(message_action_checks({})) + list(task_open_checks({}))
+             + list(communication_center_checks({})) + list(daily_reports_nav_checks({}))
+             + list(daily_reports_flow_checks({})) + list(plan_discussion_checks({})) + list(communication_ux_checks({}))
+             + list(day_feed_checks({}))
+             + list(infocenter_checks({}))
+             + list(notification_bell_checks({}))
+             + list(adaptive_nav_checks({}))
+             + list(office_workspace_checks({}))
+             + list(finance_workspace_checks({})))
+    dropped = {n for s in skip for n in SKIPPABLE_SCENARIOS[s]}
+    return [n for n in names if n not in dropped]
 
 
 def evaluate(checks):
