@@ -2,7 +2,7 @@ name: BMS24 CI tiers
 # Risk determines the depth of the PR checks. Unknown changes use FULL.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, release/r6-baseline]
 permissions:
   contents: read
 concurrency:
