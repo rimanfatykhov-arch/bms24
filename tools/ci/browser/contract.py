@@ -1165,6 +1165,13 @@ def daily_reports_flow_checks(obs, exitcode=None):
             o = r.get('team_open') or {}
             require(o.get('link') == 1 and o.get('url_report') is True and isinstance(o.get('versions'), int)
                     and o['versions'] >= 1 and o.get('draft_leak') is False, 'sent report did not open from the list: %r' % (o,))
+            for key in ('invalid', 'blank', 'end'):
+                fallback = (o.get('fallback') or {}).get(key) or {}
+                require(fallback.get('http') == 200 and fallback.get('same') is True
+                        and type(fallback.get('back')) is int and fallback['back'] == 1
+                        and type(fallback.get('team_nav')) is int and fallback['team_nav'] == 0
+                        and fallback.get('draft_leak') is False,
+                        'invalid team date did not fall back to the report queue: %s %r' % (key, fallback))
 
     def monthly_summary():
         # #173: the case month, EA's accepted positive cell linked, previous month by link, "my subordinates" through the

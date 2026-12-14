@@ -36,6 +36,20 @@ if (!in_array($tab, ['my', 'history', 'review', 'summary'], true) || ($tab === '
         ($tab === 'summary' && !$cansummary)) {
     $tab = 'my';
 }
+// A malformed list date must not prevent opening an authorised report card.
+$invalidteamday = false;
+if ($tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'GET' &&
+        optional_param('report', '', PARAM_ALPHANUMEXT) !== '' && optional_param('queue', '', PARAM_ALPHA) === 'team') {
+    try {
+        daily_report_service::bounds($day);
+    } catch (moodle_exception $e) {
+        if ($e->errorcode !== 'dailyreport_invaliddate' || $e->module !== 'local_kbacompany') {
+            throw $e;
+        }
+        $invalidteamday = true;
+        $day = business_date_service::day();
+    }
+}
 $data = daily_report_service::context($uuid, $actor, $day,
     optional_param('taskpage', 0, PARAM_INT), optional_param('resultpage', 0, PARAM_INT));
 $base = ['uuid' => $uuid, 'day' => $day];
@@ -235,7 +249,7 @@ if ($tab === 'review') {
     if ($reportparam !== '') {
         $card = review::card($uuid, $actor, $reportparam);
         $teamlist = null;
-        if (optional_param('queue', '', PARAM_ALPHA) === 'team') {
+        if (!$invalidteamday && optional_param('queue', '', PARAM_ALPHA) === 'team') {
             try {
                 [$tscope, $tunit, $tstatus, $tpage, $tdue, $temployee, $tdayto] = $teamfilters;
                 $teamlist = team::day($uuid, $actor, $day, $tscope, $tunit, $tstatus, $tpage, $tdue, $temployee, $tdayto);

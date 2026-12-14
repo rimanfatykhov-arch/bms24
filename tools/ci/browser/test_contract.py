@@ -916,7 +916,9 @@ class ContractTest(unittest.TestCase):
                                 'draft_leak': False, 'hscroll': True},
                        'company': {'rows': [[EA, 'accepted'], [MA, 'none'], [RA, 'notsent']], 'options': ['team', 'company'],
                                    'selected': 'company', 'draft_leak': False, 'hscroll': True}},
-                   'team_open': {'link': 1, 'url_report': True, 'versions': 2, 'draft_leak': False},
+                   'team_open': {'link': 1, 'url_report': True, 'versions': 2, 'draft_leak': False,
+                                 'fallback': {k: dict(http=200, same=True, back=1, team_nav=0, draft_leak=False)
+                                              for k in ('invalid', 'blank', 'end')}},
                    'summary': {'month': day[:7], 'filters': 1, 'users_all': [EA, MA, RA], 'cell_links': 1,
                                'cell': ['accepted', 'positive'], 'draft_leak': False, 'prev_month': '2026-10',
                                'users_mine': [EA], 'scope_kept': 'mine', 'hscroll': True,
@@ -996,6 +998,14 @@ class ContractTest(unittest.TestCase):
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][1]['team_scopes']['company'].update(draft_leak=True))
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][0]['team_open'].update(url_report=False))
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][1]['team_open'].update(draft_leak=True))
+        check = 'daily_report_team_scopes_and_open'
+        for i in (0, 1):
+            fails(check, lambda o: o['cases'][i]['team_open'].pop('fallback'))
+            for k in ('invalid', 'blank', 'end'):
+                fails(check, lambda o: o['cases'][i]['team_open']['fallback'].pop(k))
+                for field, value in (('http', 404), ('same', False), ('back', 0), ('back', 2),
+                                     ('team_nav', 1), ('draft_leak', True)):
+                    fails(check, lambda o: o['cases'][i]['team_open']['fallback'][k].update({field: value}))
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][0].pop('team_scopes'))
         fails('daily_report_monthly_summary', lambda o: o['cases'][0]['summary'].update(month='2026-10'))
         fails('daily_report_monthly_summary', lambda o: o['cases'][1]['summary'].update(prev_month='2026-11'))
