@@ -35,7 +35,7 @@ jobs:
           repo = 'rimanfatykhov-arch/bms24'
           source = 'release/r6-on-nav'
           target = 'release/r6-baseline'
-          head = '76a6404d9b07f1b33411bf6d382f6d163b842d64'
+          head = 'f2c0b276c17eab322cb3731e62d419fe2652c557'
           parent = '8ea21fa108231676e5aa938447e7e3f0753a2bab'
           base = pr['base']['sha']
           require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request' and event['number'] == pr['number'] == 229,
@@ -51,7 +51,10 @@ jobs:
           require(git('rev-parse', 'HEAD').strip() == head, 'wrong checkout')
           for branch, sha in ((source, head), (target, base)):
               require(git('rev-parse', '--verify', 'refs/remotes/origin/' + branch).strip() == sha, 'stale branch')
-          require(git('show', '-s', '--format=%P', base).strip() == parent, 'wrong or multiple parents')
+          previous = '77006bd5eab4ea61c51ae714c4aeb797c0937477'
+          require(git('show', '-s', '--format=%P', base).strip() == previous, 'wrong base predecessor')
+          require(git('show', '-s', '--format=%P', previous).strip() == parent, 'wrong baseline lineage')
+          require(git('show', '-s', '--format=%P', head).strip() == '76a6404d9b07f1b33411bf6d382f6d163b842d64', 'wrong head lineage')
 
           # Include tree entries to reject even an unexpected empty subtree.
           files = {
