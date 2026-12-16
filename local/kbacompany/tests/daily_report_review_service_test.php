@@ -6,6 +6,7 @@ defined('MOODLE_INTERNAL') || die();
 use local_kbacompany\local\business_date_service;
 use local_kbacompany\local\daily_report_review_service as review;
 use local_kbacompany\local\daily_report_store_service as store;
+use local_kbacompany\local\daily_report_ui_service as reportui;
 use local_kbacompany\local\identity_registry;
 use local_kbacompany\local\membership_access_service;
 use local_kbacorporate\local\repository;
@@ -282,6 +283,39 @@ final class daily_report_review_service_test extends \advanced_testcase {
         $this->setUser($f['lead']);
         review::decide($f['company'], $lead, $sent['reportuuid'], $sent['versionuuid'], 'accepted', 'positive', '', $this->key());
         $this->assertSame('accepted', $DB->get_field('local_kbacompany_dreport', 'status', ['uuid' => $sent['reportuuid']]));
+    }
+
+    public function test_queue_decisions_cross_page_boundary_without_losing_next_report(): void {
+        global $DB;
+        $f = $this->fixture();
+        $lead = (int)$f['lead']->id;
+        $company = $f['company'];
+        $DB->set_field('local_kbacorp_member', 'ismanager', 1, ['companyid' => $f['cid'], 'userid' => $lead]);
+        $today = new \DateTimeImmutable($f['day']);
+        $DB->set_field('local_kbacompany_bplan', 'periodstart', $today->modify('-30 days')->format('Y-m-d'),
+            ['companyuuid' => $company]);
+        $rows = [];
+        for ($i = 0; $i < review::PAGE_SIZE + 2; $i++) {
+            $f['day'] = $today->modify("-{$i} days")->format('Y-m-d');
+            $rows[] = $this->submitted($f);
+        }
+        $this->setUser($f['lead']);
+        $last = review::PAGE_SIZE - 1;
+        $pending = reportui::after_decision($company, $lead, $rows[$last]['reportuuid'], 'pending', 0, $f['day'], []);
+        $this->assertSame(0, $pending['page']);
+        $page = 0;
+        foreach (['accepted', 'returned'] as $i => $action) {
+            $row = $rows[$last + $i];
+            $params = reportui::after_decision($company, $lead, $row['reportuuid'], 'company', $page, $f['day'], []);
+            review::decide($company, $lead, $row['reportuuid'], $row['versionuuid'], $action, 'positive',
+                'Synthetic reason', $this->key());
+            $this->assertSame('company', $params['queue']);
+            $this->assertSame(1, $params['page']);
+            $this->assertSame($rows[$last + $i + 1]['reportuuid'], $params['report']);
+            $page = $params['page'];
+        }
+        $params = reportui::after_decision($company, $lead, $params['report'], 'company', $page, $f['day'], []);
+        $this->assertSame(['tab' => 'review', 'queue' => 'company'], $params);
     }
 
     public function test_revoked_author_keeps_history_without_notification(): void {

@@ -43,6 +43,10 @@ final class daily_report_ui_service {
                     $more = daily_report_review_service::queue($uuid, $actor, $queue, $page + 1);
                     if ($more['items']) {
                         $sequence[] = $more['items'][0]->uuid;
+                        // Company and copy lists keep the decided row. In pending it disappears.
+                        if (in_array($queue, daily_report_review_service::READ_QUEUES, true)) {
+                            $page++;
+                        }
                     }
                 }
             }
