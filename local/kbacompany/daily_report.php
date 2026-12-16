@@ -129,6 +129,12 @@ if ($enabled && $tab === 'my' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---- R2 reviewer writes: the decision is always bound to the posted version and re-checked on the server.
+// R6: the typed filters of "team for the day" (also carried by report cards opened from that list).
+$teamfilters = [optional_param('scope', '', PARAM_ALPHA), optional_param('unit', '', PARAM_ALPHANUMEXT),
+    optional_param('status', '', PARAM_ALPHA), optional_param('page', 0, PARAM_INT), optional_param('due', '', PARAM_ALPHA),
+    optional_param('employee', 0, PARAM_INT), optional_param('dayto', '', PARAM_RAW_TRIMMED)];
+$origin = optional_param('queue', 'pending', PARAM_ALPHA);
+$originpage = optional_param('page', 0, PARAM_INT);
 $reviewerror = '';
 $reportparam = $tab === 'review' ? optional_param('report', '', PARAM_ALPHANUMEXT) : '';
 if ($canreview && $tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -136,9 +142,14 @@ if ($canreview && $tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = required_param('action', PARAM_ALPHA);
     try {
         if (in_array($action, ['accept', 'return', 'rerate'], true)) {
-            review::decide($uuid, $actor, $reportparam, required_param('version', PARAM_ALPHANUMEXT),
+            $after = $action !== 'rerate' ? reportui::after_decision($uuid, $actor, $reportparam, $origin,
+                $originpage, $day, $teamfilters) : [];
+            $decision = review::decide($uuid, $actor, $reportparam, required_param('version', PARAM_ALPHANUMEXT),
                 $action === 'return' ? 'returned' : 'accepted', optional_param('rating', '', PARAM_ALPHA),
                 optional_param('comment', '', PARAM_RAW), required_param('requestkey', PARAM_ALPHANUMEXT));
+            if ($after && !$decision['replayed']) {
+                redirect(reportui::url($uuid, $after + ['notice' => 'decided']));
+            }
         } else if ($action === 'reassign') {
             review::reassign($uuid, $actor, $reportparam, required_param('reviewerid', PARAM_INT));
         } else if ($action === 'settings') {
@@ -242,10 +253,6 @@ if ($tab === 'review') {
     if ($reviewerror !== '') {
         echo html_writer::div(s($reviewerror), 'alert alert-danger', ['role' => 'alert']);
     }
-    // R6: the typed filters of "team for the day" (also carried by report cards opened from that list).
-    $teamfilters = [optional_param('scope', '', PARAM_ALPHA), optional_param('unit', '', PARAM_ALPHANUMEXT),
-        optional_param('status', '', PARAM_ALPHA), optional_param('page', 0, PARAM_INT), optional_param('due', '', PARAM_ALPHA),
-        optional_param('employee', 0, PARAM_INT), optional_param('dayto', '', PARAM_RAW_TRIMMED)];
     if ($reportparam !== '') {
         $card = review::card($uuid, $actor, $reportparam);
         $teamlist = null;
@@ -262,8 +269,10 @@ if ($tab === 'review') {
         } else {
             echo html_writer::link(reportui::url($uuid, ['tab' => 'review']), s(get_string('dailyreports_back_queue', 'local_kbacompany')));
         }
+        $context = $teamlist ? reportui::team_params($teamlist) :
+            ['queue' => $origin === 'team' ? 'pending' : $origin, 'page' => $originpage];
         echo reportui::card($uuid, $actor, $card,
-            $card['can_reassign'] ? review::reviewer_candidates($uuid, $actor, (int)$card['report']->userid) : []);
+            $card['can_reassign'] ? review::reviewer_candidates($uuid, $actor, (int)$card['report']->userid) : [], $context);
         // R3: the report discussion, readable by everyone who opens this card.
         echo discussionui::render($uuid, discussion::context($uuid, $actor, (string)$card['report']->uuid),
             optional_param('reply', '', PARAM_ALPHANUMEXT));

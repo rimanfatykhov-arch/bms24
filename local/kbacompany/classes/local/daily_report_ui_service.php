@@ -26,6 +26,47 @@ final class daily_report_ui_service {
             ['data-dailyreport-status' => $status]);
     }
 
+    /** Resolve navigation from authorised server lists before a decision changes list membership. */
+    public static function after_decision(string $uuid, int $actor, string $report, string $queue,
+            int $page, string $day, array $filters): array {
+        $fallback = ['tab' => 'review', 'queue' => 'pending'];
+        try {
+            if ($queue === 'team') {
+                $team = daily_report_team_service::day($uuid, $actor, $day, ...$filters);
+                $params = self::team_params($team);
+                $sequence = array_values($team['sequence']);
+            } else {
+                $list = daily_report_review_service::queue($uuid, $actor, $queue, $page);
+                $params = ['tab' => 'review', 'queue' => $queue];
+                $sequence = array_column($list['items'], 'uuid');
+                if ($sequence && end($sequence) === $report && $page < 100000) {
+                    $more = daily_report_review_service::queue($uuid, $actor, $queue, $page + 1);
+                    if ($more['items']) {
+                        $sequence[] = $more['items'][0]->uuid;
+                    }
+                }
+            }
+            $index = array_search($report, $sequence, true);
+            if ($index === false) {
+                return $fallback;
+            }
+            if (isset($sequence[$index + 1])) {
+                $next = $sequence[$index + 1];
+                daily_report_review_service::card($uuid, $actor, $next);
+                $params['report'] = $next;
+                if ($queue !== 'team') {
+                    $params['page'] = $page;
+                }
+            } else {
+                unset($params['page']);
+            }
+            return $params;
+        } catch (\moodle_exception $e) {
+            // A stale filter must never grant access to another report or prevent a valid decision.
+            return $fallback;
+        }
+    }
+
     /** R6: the filter parameters of a team list, so that paging and report cards keep the same list. */
     public static function team_params(array $team): array {
         $params = ['tab' => 'review', 'queue' => 'team', 'day' => $team['day'], 'scope' => $team['scope']];
@@ -381,7 +422,8 @@ final class daily_report_ui_service {
         foreach ($queue['items'] as $row) {
             $user = \core_user::get_user((int)$row->userid);
             $table->data[] = [
-                html_writer::link(self::url($uuid, ['tab' => 'review', 'report' => $row->uuid]), s($row->reportday)),
+                html_writer::link(self::url($uuid, ['tab' => 'review', 'report' => $row->uuid,
+                    'queue' => $queue['queue'], 'page' => $queue['page']]), s($row->reportday)),
                 s($user ? fullname($user) : '—'), (int)$row->versionno, s(userdate((int)$row->submittedat)),
                 self::status_badge((string)$row->status) . ((string)($row->reviewersource ?? '') === 'self_top' ?
                     ' ' . self::self_badge() : '')];
@@ -535,7 +577,8 @@ final class daily_report_ui_service {
     }
 
     /** Report card for the reviewer or the read-only administrator, with decision forms only when allowed. */
-    public static function card(string $uuid, int $actor, array $card, array $candidates): string {
+    public static function card(string $uuid, int $actor, array $card, array $candidates,
+            array $context = []): string {
         global $OUTPUT;
         $report = $card['report'];
         $out = $OUTPUT->heading(s(($card['author'] ? fullname($card['author']) : '—') . ' · ' . $report->reportday) . ' ' .
@@ -553,7 +596,8 @@ final class daily_report_ui_service {
         }
         $current = $card['versions'][0] ?? null;
         $hidden = ['tab' => 'review', 'report' => $report->uuid, 'version' => $current ? $current->uuid : ''];
-        $params = ['tab' => 'review', 'report' => $report->uuid];
+        $params = ['tab' => 'review', 'report' => $report->uuid] + $context;
+        $hidden += $context;
         if ($card['can_decide']) {
             $out .= html_writer::div(
                 self::post_form($uuid, $params, $hidden + ['action' => 'accept'],
@@ -693,7 +737,8 @@ final class daily_report_ui_service {
                 html_writer::empty_tag('input', ['type' => 'month', 'id' => 'dailyreport-summary-month', 'name' => 'month',
                     'value' => $month, 'class' => 'form-control'])) .
             self::summary_field('dailyreport-summary-scope', self::str('summary_scope'),
-                html_writer::select(['all' => self::str('summary_scope_all'), 'mine' => self::str('summary_scope_mine')],
+                html_writer::select((!empty($grid['all']) ? ['all' => self::str('summary_scope_all')] : []) +
+                    ['mine' => self::str('summary_scope_mine')],
                     'scope', $grid['scope'], false, ['id' => 'dailyreport-summary-scope', 'class' => 'custom-select'])) .
             self::summary_field('dailyreport-summary-unit', self::str('summary_unit'),
                 html_writer::select($grid['units'], 'unit', $grid['unit'], ['' => self::str('summary_unit_all')],

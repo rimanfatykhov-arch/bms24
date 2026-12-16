@@ -112,6 +112,12 @@ final class daily_report_team_period_test extends \advanced_testcase {
         $this->assertSame([$a3], $one['sequence']);
 
         $list = team::day($f['company'], $lead, $d1, '', '', '', 0, '', 0, $d3);
+        $filters = ['team', '', '', 0, '', 0, $d3];
+        $next = reportui::after_decision($f['company'], $lead, $a3, 'team', 0, $d1, $filters);
+        $this->assertSame([$b2, $d1, $d3], [$next['report'], $next['day'], $next['dayto']]);
+        $last = reportui::after_decision($f['company'], $lead, $a1, 'team', 0, $d1, $filters);
+        $this->assertSame('team', $last['queue']);
+        $this->assertArrayNotHasKey('report', $last);
         $this->assertSame(3, $list['days']);
         $this->assertSame(6, $list['total']);
         $this->assertSame([$d3, $d3, $d2, $d2, $d1, $d1], array_column($list['items'], 'day'));

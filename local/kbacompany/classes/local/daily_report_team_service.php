@@ -6,10 +6,8 @@ defined('MOODLE_INTERNAL') || die();
 /**
  * Daily reports R4 "team for the day" (owner decisions T1–T5, 24.11.2026; docs/daily-reports/R4_TEAM_DAY_PROPOSAL.md).
  *
- * A read-only reviewer list of every current employee of the company for one civil day, including those without a
- * report. Who may open it: the administrators and managers who already read every report of the company (ADR-0010
- * D4). T1: managers start on "my team" — the employees whose nearest manager up the organisation chart is the actor
- * (ADR-0010 D2) — and may switch to the whole company; an administrator who manages nobody sees the company. T2: a draft
+ * R6: line managers see their reporting subtree. Company-wide readers may also open the company list.
+ * T2: a draft
  * that was never sent is "not sent", without any of its content. T3: no "missing" or "overdue": without a reporting
  * calendar the neutral state is "no report". T4: deleted, suspended and revoked users are not listed. T5: the list is
  * behind the existing dailyreports_enabled switch.
@@ -36,11 +34,14 @@ final class daily_report_team_service {
     /** Same audience as the company-wide report list (ADR-0010 D4), behind the reports switch (T5). */
     public static function available(string $companyuuid, int $actor): bool {
         return daily_report_store_service::enabled() && $actor > 0 &&
-            daily_report_review_service::can_read_all($companyuuid, $actor);
+            daily_report_review_service::can_read_team($companyuuid, $actor);
     }
 
     /** "My team" exists only for someone who manages a unit or is flagged manager; otherwise the company is shown. */
     public static function scopes(string $companyuuid, int $actor, ?array $graph = null): array {
+        if (!daily_report_review_service::can_read_all($companyuuid, $actor)) {
+            return ['team'];
+        }
         return daily_report_reviewer_service::is_manager($companyuuid, $actor, $graph) ? self::SCOPES : ['company'];
     }
 
@@ -70,7 +71,7 @@ final class daily_report_team_service {
         $companyuuid = company_context_service::normalise_uuid($companyuuid);
         company_context_service::context($companyuuid, $actor);
         daily_report_store_service::require_enabled();
-        if (!daily_report_review_service::can_read_all($companyuuid, $actor)) {
+        if (!daily_report_review_service::can_read_team($companyuuid, $actor)) {
             throw new \moodle_exception('dailyreports_notavailable', 'local_kbacompany');
         }
         if ($employee < 0) {
@@ -122,8 +123,7 @@ final class daily_report_team_service {
         }
         if ($scope === 'team') {
             foreach (array_keys($people) as $id) {
-                $nearest = daily_report_reviewer_service::chain($companyuuid, $id, $graph)[0]['userid'] ?? 0;
-                if ($id === $actor || (int)$nearest !== $actor) {
+                if (!daily_report_review_service::subordinate($companyuuid, $actor, $id, $graph)) {
                     unset($people[$id]);
                 }
             }

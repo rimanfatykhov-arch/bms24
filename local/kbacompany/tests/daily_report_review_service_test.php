@@ -284,6 +284,24 @@ final class daily_report_review_service_test extends \advanced_testcase {
         $this->assertSame('accepted', $DB->get_field('local_kbacompany_dreport', 'status', ['uuid' => $sent['reportuuid']]));
     }
 
+    public function test_revoked_author_keeps_history_without_notification(): void {
+        global $DB;
+        $f = $this->fixture();
+        $lead = (int)$f['lead']->id;
+        $author = (int)$f['employee']->id;
+        $this->setUser($f['employee']);
+        $sent = store::submit($f['company'], $author, $f['day'], $this->key(), 0, $this->values());
+        $this->setAdminUser();
+        membership_access_service::change($f['company'], $author, $f['admin']);
+        $this->setUser($f['lead']);
+        $this->assertTrue(review::card($f['company'], $lead, $sent['reportuuid'])['can_decide']);
+        review::decide($f['company'], $lead, $sent['reportuuid'], $sent['versionuuid'], 'accepted', 'positive', '',
+            $this->key());
+        $this->assertSame('accepted', review::card($f['company'], $lead, $sent['reportuuid'])['report']->status);
+        $this->assertFalse($DB->record_exists('local_kbacompany_commnotif',
+            ['companyuuid' => $f['company'], 'userid' => $author, 'kind' => 'dailyreport_decision']));
+    }
+
     /** Notifications go to the right user once per event and link to the page that re-checks access. */
     public function test_notifications_reach_the_right_user_once_and_link_to_the_allowed_page(): void {
         global $DB;
