@@ -54,6 +54,8 @@ class WorkflowPolicyTest(unittest.TestCase):
             ("if: github.base_ref != 'main'", 'if: false'),
             ('fetch-depth: 0', 'fetch-depth: 1'),
             ('release/r6-on-nav', 'feature/other'),
+            ('009ec282', 'invalid-head'),
+            ('7d07660a', 'invalid-base'),
             ('5e9bf7f7', 'invalid-head'),
             ('0670282c', 'invalid-base'),
             ('f2c0b276', 'invalid-head'),
