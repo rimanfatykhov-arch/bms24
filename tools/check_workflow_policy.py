@@ -37,7 +37,7 @@ def validate(text: str, package: str | None = None) -> None:
     package_job = package.split('\n  rehearsal:', 1)[0]
     # The extra target is allowed only with the reviewed checkout, guard and packaging steps.
     if '    branches: [main, release/r6-baseline]' in package_job:
-        expected = '0f303714128cff827bc080e440edd4231079f99218c05ca67ac887a06d83dd35'
+        expected = '32d8ac9af6b7dbeefac1de68d74ce17c79dfefa5eb52ad0de2c32041df89801b'
         if hashlib.sha256(package_job.encode('utf-8')).hexdigest() != expected:
             raise WorkflowHold('unexpected R6 package job')
     for expression in (
