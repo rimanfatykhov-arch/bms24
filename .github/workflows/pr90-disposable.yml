@@ -35,7 +35,7 @@ jobs:
           repo = 'rimanfatykhov-arch/bms24'
           source = 'release/r6-on-nav'
           target = 'release/r6-baseline'
-          head = '009ec2820344854f36ec626d76d11cbf7f4e717c'
+          head = '7dedc8d24f8fc6e64e11b2b75ccff00979017648'
           parent = '8ea21fa108231676e5aa938447e7e3f0753a2bab'
           base = pr['base']['sha']
           require(os.environ['GITHUB_EVENT_NAME'] == 'pull_request' and event['number'] == pr['number'] == 229,
@@ -51,8 +51,14 @@ jobs:
           require(git('rev-parse', 'HEAD').strip() == head, 'wrong checkout')
           for branch, sha in ((source, head), (target, base)):
               require(git('rev-parse', '--verify', 'refs/remotes/origin/' + branch).strip() == sha, 'stale branch')
-          require(git('show', '-s', '--format=%P', base).strip() == '7d07660aaa46785bd94d0206a7cc7e480d671728', 'wrong page fix base')
-          require(git('show', '-s', '--format=%P', head).strip() == '5e9bf7f7c3f264fe29b712f41ea8dbcc9fa0b66f', 'wrong page fix head')
+          previous_base = '12be10b0c26d9738a8eb1182f1a2a10bd593151e'
+          context_head = '63a9deed0d9ef512008896586294705bd6fbdd26'
+          previous_head = '009ec2820344854f36ec626d76d11cbf7f4e717c'
+          require(git('show', '-s', '--format=%P', base).strip() == previous_base, 'wrong context fix base')
+          require(git('show', '-s', '--format=%P', head).strip() == context_head, 'wrong workspace fix head')
+          require(git('show', '-s', '--format=%P', context_head).strip() == previous_head, 'wrong context fix head')
+          require(git('show', '-s', '--format=%P', previous_base).strip() == '7d07660aaa46785bd94d0206a7cc7e480d671728', 'wrong page fix base')
+          require(git('show', '-s', '--format=%P', previous_head).strip() == '5e9bf7f7c3f264fe29b712f41ea8dbcc9fa0b66f', 'wrong page fix head')
           require(git('show', '-s', '--format=%P', '7d07660aaa46785bd94d0206a7cc7e480d671728').strip() == '0670282c72b9fc91dd5d327e1cdd8a915f71aae7', 'wrong technical parent')
           require(git('show', '-s', '--format=%P', '5e9bf7f7c3f264fe29b712f41ea8dbcc9fa0b66f').strip() == 'f2c0b276c17eab322cb3731e62d419fe2652c557', 'wrong candidate parent')
           previous = '77006bd5eab4ea61c51ae714c4aeb797c0937477'
