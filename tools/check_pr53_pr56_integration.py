@@ -163,9 +163,9 @@ def check(root=ROOT):
     reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = 'd834f00a22af6b1238cf4d9a7dc4e78431372a1b5ebb6be8a31bb7e64fd37bf4'
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'c796f4eb579cebc002bfd073222ee3e284e2f7ca10d5d46acf9de717a7e3a7ff'
     # BMS nav blocks (OWN-20261202-NAV-DOC-FIN): separate Office and Finance sidebar blocks; append after R5c (main 79456ed).
-    # See docs/reconcile/nav-doc-fin-blocks-source-preservation.json.
-    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'ff5b86e71e9b4220b4afb8f4b116ce1f697f4ea5c4d26e387c595f1e8fab535d'
-    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '6ebf115a41d2531b6d8c150da5b9a63359ba1c56959388e3c9fda99fe31e803c'
+    # R6 follows the deployed NAV block. See docs/reconcile/daily-reports-r6-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'ba776398ca7a133f806a3cfd46bfdcd52e7cb7f54e45ea969d5f5eafbf879b85'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '57d432331196b98eb5970101dd14acb3c33aaa9a4836e23978306fc3a36cf850'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():

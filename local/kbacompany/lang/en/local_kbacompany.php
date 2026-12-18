@@ -10297,3 +10297,13 @@ $string['bmsworkspace_group_office'] = 'Office';
 $string['bmsworkspace_group_finance'] = 'Finance';
 $string['officews_enabled_navhelp'] = 'When on, the sidebar shows a separate "Office" block: a read-only overview of the documents, approvals, acknowledgements and decision tasks the user can already open. When off, neither the page nor the menu block exists. No data is created or changed.';
 $string['financews_enabled_navhelp'] = 'When on, users who can already open the financial model see a separate "Finance" block in the sidebar: a read-only overview of scenarios, financial responsibility centres, financial statements, budgets, plan-fact and resource gates. When off, neither the page nor the menu block exists. No data is created or changed.';
+// Daily reports R6 (2026-11-24): team list period, employee filter and reading reports one after another.
+$string['dailyreports_team_dayto'] = 'To (optional)';
+$string['dailyreports_team_dayto_hint'] = 'Leave empty for one day. A period can last up to {$a} days.';
+$string['dailyreports_team_employee_all'] = 'All employees';
+$string['dailyreports_team_back'] = 'Back to the team list';
+$string['dailyreports_team_position'] = 'Report {$a->index} of {$a->total}';
+$string['dailyreports_team_previous'] = 'Previous report';
+$string['dailyreports_team_next'] = 'Next report';
+$string['dailyreports_team_nav'] = 'Reports of the team list';
+$string['dailyreports_teamperiod'] = 'The period must end on or after its first day and last at most {$a} days. The first day is shown.';

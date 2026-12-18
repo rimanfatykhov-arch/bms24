@@ -8,7 +8,7 @@ defined('MOODLE_INTERNAL') || die();
  *
  * A read-only grid: unit -> employee -> day of the month, with the state of each report and two ratios per employee
  * (share of rated reports, share of positive ratings). Readers are the ADR-0010 D4 readers (administrators and managers
- * of the company); "my staff" narrows the grid to employees whose organisation chart chain contains the reader. Drafts
+ * of the company); line managers are limited to employees whose organisation chart chain contains the reader. Drafts
  * are never revealed: a report that was never submitted shows as "no report". Every read is scoped to one company in
  * SQL; nothing here writes.
  */
@@ -42,9 +42,9 @@ final class daily_report_summary_service {
         return $first->modify(($delta >= 0 ? '+' : '') . $delta . ' month')->format('Y-m');
     }
 
-    /** Readers of the summary: the ADR-0010 D4 readers of every report of the company. */
+    /** Readers of the summary: company leadership, administrators and line managers within their teams. */
     public static function can_view(string $companyuuid, int $actor): bool {
-        return daily_report_review_service::can_read_all($companyuuid, $actor);
+        return daily_report_review_service::can_read_team($companyuuid, $actor);
     }
 
     /** Active units of the company for the filter, ordered by sort order and name. */
@@ -74,6 +74,10 @@ final class daily_report_summary_service {
         }
         $month = self::month($month);
         $scope = in_array($scope, self::SCOPES, true) ? $scope : 'all';
+        $all = daily_report_review_service::can_read_all($companyuuid, $actor);
+        if (!$all) {
+            $scope = 'mine';
+        }
         $units = self::units($companyuuid);
         $unit = isset($units[$unit]) ? $unit : '';
         $days = self::days($month);
@@ -107,11 +111,19 @@ final class daily_report_summary_service {
         unset($people[0]);
         if ($scope === 'mine') {
             foreach (array_keys($people) as $uid) {
-                $chain = $uid === $actor ? [] : daily_report_reviewer_service::chain($companyuuid, $uid, $graph);
-                if (!in_array($actor, array_column($chain, 'userid'), true)) {
+                if (!daily_report_review_service::subordinate($companyuuid, $actor, $uid, $graph)) {
                     unset($people[$uid]);
                 }
             }
+        }
+        if (!$all) {
+            $visible = [];
+            foreach (array_keys($people) as $uid) {
+                foreach ($unitsof[$uid] ?? [] as $node) {
+                    $visible[$node] = true;
+                }
+            }
+            $units = array_intersect_key($units, $visible);
         }
         if ($unit !== '') {
             foreach (array_keys($people) as $uid) {
@@ -172,7 +184,7 @@ final class daily_report_summary_service {
             $out[] = ['unit' => $u, 'name' => $u === self::NO_UNIT ? '' : $units[$u], 'rows' => $groups[$u]];
         }
         return ['month' => $month, 'days' => $days, 'scope' => $scope, 'unit' => $unit, 'units' => $units,
-            'groups' => $out];
+            'all' => $all, 'groups' => $out];
     }
 
     /** One employee row with the two ratios: rated / submitted reports, positive / rated reports. */

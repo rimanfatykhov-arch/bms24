@@ -36,7 +36,8 @@ FOLLOWUPS = ['docs/reconcile/task-open-source-preservation.json',
              'docs/reconcile/finance-workspace-fin-w2-source-preservation.json',
              'docs/reconcile/daily-reports-r5b-source-preservation.json',
              'docs/reconcile/daily-reports-r5c-source-preservation.json',
-             'docs/reconcile/nav-doc-fin-blocks-source-preservation.json']
+             'docs/reconcile/nav-doc-fin-blocks-source-preservation.json',
+             'docs/reconcile/daily-reports-r6-source-preservation.json']
 
 
 class SourcePreservationTest(unittest.TestCase):
