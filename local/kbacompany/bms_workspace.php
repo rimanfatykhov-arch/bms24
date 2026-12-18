@@ -171,6 +171,12 @@ if (isset($widgetactive['attention'])) {
         (array)($taskctx['tasks'] ?? []), $taskreviews, $planreviews, $managerexceptions,
         \local_kbacompany\local\battle_plan_service::user_today(), $focusmode === 'all' ? 8 : 30);
     $actionrows = bms_workspace_focus_service::actions($actionrows, $focusmode);
+    // Resolve only the plan label before both renderers. Other titles are user content.
+    foreach ($actionrows as $index => $item) {
+        if ($item['kind'] === 'plan' && $item['title'] === 'bmsaction_battle_plan') {
+            $actionrows[$index]['title'] = get_string('bmsaction_battle_plan', 'local_kbacompany');
+        }
+    }
 }
 
 $attentionitems = [];
