@@ -147,6 +147,18 @@ if ($canreview && $tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $decision = review::decide($uuid, $actor, $reportparam, required_param('version', PARAM_ALPHANUMEXT),
                 $action === 'return' ? 'returned' : 'accepted', optional_param('rating', '', PARAM_ALPHA),
                 optional_param('comment', '', PARAM_RAW), required_param('requestkey', PARAM_ALPHANUMEXT));
+            if ($origin === 'team' && ($action === 'rerate' || $decision['replayed'])) {
+                // A replay or a changed rating stays on this card, even if it left the filtered list.
+                try {
+                    $returnparams = reportui::team_params(team::day($uuid, $actor, $day, ...$teamfilters));
+                } catch (moodle_exception $e) {
+                    // A stale or inaccessible list falls through to the ordinary review card.
+                    $returnparams = [];
+                }
+                if ($returnparams) {
+                    redirect(reportui::url($uuid, $returnparams + ['report' => $reportparam, 'notice' => 'decided']));
+                }
+            }
             if ($after && !$decision['replayed']) {
                 redirect(reportui::url($uuid, $after + ['notice' => 'decided']));
             }
