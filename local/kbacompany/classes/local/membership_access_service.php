@@ -20,14 +20,32 @@ final class membership_access_service {
         return $value;
     }
 
+    private static function alias_sql(): string {
+        return "SELECT uuid, sourceid AS legacyid FROM {local_kbacompany_idreg}
+            WHERE sourcecomponent = 'local_kbacorporate' AND sourceentity = 'company'
+            UNION ALL SELECT uuid, legacycompanyid AS legacyid FROM {local_kbacompany_company}
+            WHERE legacycompanyid > 0";
+    }
+
+    /** Stable order for locking all registered references to the same company. */
+    public static function member_lock_uuids(string $companyuuid): array {
+        global $DB;
+        $companyuuid = company_context_service::normalise_uuid($companyuuid);
+        $aliases = self::alias_sql();
+        $uuids = $DB->get_fieldset_sql("SELECT DISTINCT rb.uuid
+            FROM ({$aliases}) ra JOIN ({$aliases}) rb ON rb.legacyid = ra.legacyid
+            WHERE ra.uuid = ?", [$companyuuid]);
+        $uuids[] = $companyuuid;
+        $uuids = array_unique($uuids);
+        sort($uuids, SORT_STRING);
+        return $uuids;
+    }
+
     /** Query-boundary predicate. Arguments are internal identifiers, never request SQL. */
     public static function canonical_sql(string $companyexpression, int $userid): string {
         $companyexpression = self::expression($companyexpression);
         if (!self::ready()) { return '1=1'; }
-        $aliases = "SELECT uuid, sourceid AS legacyid FROM {local_kbacompany_idreg}
-            WHERE sourcecomponent = 'local_kbacorporate' AND sourceentity = 'company'
-            UNION ALL SELECT uuid, legacycompanyid AS legacyid FROM {local_kbacompany_company}
-            WHERE legacycompanyid > 0";
+        $aliases = self::alias_sql();
         return "NOT EXISTS (SELECT 1 FROM {local_kbacompany_revoke} rv
             WHERE rv.userid = " . (int)$userid . " AND rv.timereopened = 0 AND
             (rv.companyuuid = {$companyexpression} OR EXISTS (

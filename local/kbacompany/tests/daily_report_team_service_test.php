@@ -131,7 +131,10 @@ final class daily_report_team_service_test extends \advanced_testcase {
         $this->assertContains('team', review::queues($f['company'], $lead));
         $list = team::day($f['company'], $lead, $f['day']);
         $this->assertSame('team', $list['scope'], 'T1: a manager starts on "my team"');
-        $this->assertSame(['team', 'company'], $list['scopes']);
+        $this->assertSame(['team'], $list['scopes']);
+        $this->error('invalidparameter', function() use ($f, $lead) {
+            team::day($f['company'], $lead, $f['day'], 'company');
+        });
         $rows = $this->by_user($list);
         $this->assertEqualsCanonicalizing([(int)$f['employee']->id, (int)$f['peer']->id, (int)$f['worker']->id],
             array_keys($rows), 'TEAM members and the SUB worker without a SUB manager; never the lead or other units');
@@ -154,9 +157,9 @@ final class daily_report_team_service_test extends \advanced_testcase {
     }
 
     public function test_whole_company_lists_current_members_with_neutral_no_report(): void {
-        $f = $this->fixture(); $lead = (int)$f['lead']->id;
+        $f = $this->fixture(); $lead = $f['admin'];
         $this->day_states($f);
-        $this->setUser($f['lead']);
+        $this->setAdminUser();
         $list = team::day($f['company'], $lead, $f['day'], 'company');
         $this->assertCount(8, $list['items']);
         $this->assertSame(['none' => 5, 'notsent' => 1, 'submitted' => 0, 'returned' => 1, 'accepted' => 1], $list['counts']);
@@ -187,13 +190,13 @@ final class daily_report_team_service_test extends \advanced_testcase {
 
     public function test_deleted_suspended_and_revoked_people_are_not_listed(): void {
         global $DB;
-        $f = $this->fixture(); $lead = (int)$f['lead']->id;
+        $f = $this->fixture(); $lead = $f['admin'];
         $this->submit($f, $f['peer']);
         $this->setAdminUser();
         membership_access_service::change($f['company'], (int)$f['peer']->id, $f['admin']);
         $DB->set_field('user', 'suspended', 1, ['id' => $f['worker']->id]);
         $DB->set_field('user', 'deleted', 1, ['id' => $f['director']->id]);
-        $this->setUser($f['lead']);
+        $this->setAdminUser();
         $ids = array_column(team::day($f['company'], $lead, $f['day'], 'company')['items'], 'userid');
         $this->assertNotContains((int)$f['peer']->id, $ids, 'revoked member (the report itself is kept)');
         $this->assertNotContains((int)$f['worker']->id, $ids);

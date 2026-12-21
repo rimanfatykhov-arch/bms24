@@ -250,6 +250,27 @@ with sync_playwright() as pw:
                 opened.update(url_report=('report=' + report) in rp.url,
                               versions=rp.locator('[data-dailyreport-version]').count(), draft_leak=radraft in rp.content())
             case['team_scopes'] = scopes; case['team_open'] = opened
+            # R6: corrupt only the list date on the real link. The authorised report must remain readable.
+            card_url = urllib.parse.urlsplit(rp.url)
+            card_params = dict(urllib.parse.parse_qsl(card_url.query, keep_blank_values=True))
+            require(card_params.get('queue') == 'team' and card_params.get('report') == report and
+                    card_params.get('day') == day, 'missing team card context')
+            opened['fallback'] = {}
+            for key, field, value in (('invalid', 'day', '2026-02-30'), ('blank', 'day', ''),
+                                      ('end', 'dayto', '2026-02-30')):
+                params = dict(card_params)
+                params[field] = value
+                response = rp.goto(local_url(card_url._replace(query=urllib.parse.urlencode(params)).geturl()),
+                                   wait_until='networkidle')
+                queue = rp.locator('a[href="%s"]' % url(tab='review'))
+                opened['fallback'][key] = {
+                    'http': response.status if response else 0,
+                    'same': texts['rework'] in rp.locator('body').inner_text(),
+                    'back': sum(a.is_visible() and a.inner_text().strip() in
+                                ('Back to the report queue', 'Назад к очереди отчётов') for a in queue.all()),
+                    'team_nav': rp.locator('[data-dailyreport-team-nav]').count(),
+                    'draft_leak': radraft in rp.content(),
+                }
             # 13. Monthly summary (#173): the month of the case day, EA's accepted cell links to the card; previous month by
             # link; "my subordinates" through the filter form; the cell opens the card; RA's draft never appears.
             month = day[:7]
