@@ -126,18 +126,29 @@ final class office_workspace_service_test extends \advanced_testcase {
         $keys = [];
         foreach ($groups->invoke(null, $model) as $group) { $keys = array_merge($keys, array_column($group['items'], 'key')); }
         $this->assertNotContains('office', $keys);
+        // No empty "Office" block while the switch is off.
+        $this->assertNotContains('office', array_column($groups->invoke(null, $model), 'key'));
 
         set_config(office_workspace_service::SETTING, 1, 'local_kbacompany');
         $model = $routes->invoke(null, $s['a']['uuid'], ['incoming' => 0, 'tasks' => 0, 'overdue' => 0], true, false, 'office');
-        $management = array_values(array_filter($groups->invoke(null, $model), static function(array $g): bool {
-            return $g['key'] === 'management';
-        }))[0];
-        $items = array_column($management['items'], null, 'key');
-        $this->assertArrayHasKey('office', $items);
-        $this->assertTrue($items['office']['active']);
-        $this->assertStringContainsString('office.php', $items['office']['url']);
-        $keys = array_column($management['items'], 'key');
-        $this->assertSame(array_search('office', $keys, true) + 1, array_search('documents', $keys, true));
+        // OWN-20261202-NAV-DOC-FIN: "Office" is its own sidebar block right after "Management", not inside it.
+        $allgroups = $groups->invoke(null, $model);
+        $bykey = array_column($allgroups, null, 'key');
+        $this->assertArrayHasKey('office', $bykey);
+        $this->assertSame(get_string('bmsworkspace_group_office', 'local_kbacompany'), $bykey['office']['label']);
+        $this->assertTrue($bykey['office']['active']);
+        $this->assertTrue($bykey['office']['expanded']);
+        $this->assertSame(['office'], array_column($bykey['office']['items'], 'key'));
+        $item = $bykey['office']['items'][0];
+        $this->assertTrue($item['active']);
+        $this->assertStringContainsString('office.php', $item['url']);
+        $this->assertNotContains('office', array_column($bykey['management']['items'], 'key'));
+        $this->assertContains('documents', array_column($bykey['management']['items'], 'key'));
+        $order = array_column($allgroups, 'key');
+        $this->assertSame(array_search('management', $order, true) + 1, array_search('office', $order, true));
+        $listed = [];
+        foreach ($allgroups as $group) { $listed = array_merge($listed, array_column($group['items'], 'key')); }
+        $this->assertSame(1, count(array_keys($listed, 'office', true)));
     }
 
     public function test_employee_counts_are_exact_owner_totals_and_isolated(): void {
