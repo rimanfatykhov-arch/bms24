@@ -202,8 +202,7 @@ class Job:
                 cmd.extend(['-v', f'{self.core}/public/local/{plugin}:/work/moodle/public/local/{plugin}:ro'])
         return self.run(label, cmd + [self.image, 'php', *args], check=check)
 
-    def install(self):
-        recipe = Path(__file__).with_name('moodle53.Dockerfile').read_bytes()
+    def dependencies(self, recipe):
         self.run('php-image', ['docker', 'build', '-t', self.image, '-'], data=recipe)
         expected, sources = prepare(self.work)
         composer = ['/work/composer.phar', '--no-plugins', '--no-scripts', '--no-interaction']
@@ -224,6 +223,9 @@ class Job:
                 'wrong PHPUnit')
         self.report['verified_inputs'] = dict(core_sha256=CORE, lock_sha256=LOCK, composer_sha256=COMPOSER,
                                               dependencies_sha256=PACKAGES, packages=len(actual), phpunit='11.5.56')
+
+    def install(self):
+        self.dependencies(Path(__file__).with_name('moodle53.Dockerfile').read_bytes())
         files = copy_plugins(self.core, self.report['head'])
         self.report['source'] = dict(files=len(files), sha256=digest(files))
         for name in ('unit', 'data'):
