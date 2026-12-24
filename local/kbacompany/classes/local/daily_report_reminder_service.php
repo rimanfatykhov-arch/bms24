@@ -171,7 +171,8 @@ final class daily_report_reminder_service {
     /** Send one reminder (idempotent per company, employee and day); false when it was already sent. */
     private static function remind(string $companyuuid, \stdClass $user, string $day, int $deadline, string $zone): bool {
         global $DB;
-        $before = $DB->count_records('local_kbacompany_commnotif', ['userid' => (int)$user->id, 'kind' => self::KIND]);
+        $conditions = ['companyuuid' => $companyuuid, 'userid' => (int)$user->id, 'kind' => self::KIND];
+        $before = $DB->count_records('local_kbacompany_commnotif', $conditions);
         $strings = get_string_manager();
         $lang = (string)($user->lang ?? '') !== '' && $strings->translation_exists((string)$user->lang) ?
             (string)$user->lang : current_language();
@@ -182,6 +183,6 @@ final class daily_report_reminder_service {
         ], $lang);
         daily_report_review_service::notify($companyuuid, (int)$user->id, self::KIND, [$day], $title,
             daily_report_ui_service::url($companyuuid, ['day' => $day]));
-        return $DB->count_records('local_kbacompany_commnotif', ['userid' => (int)$user->id, 'kind' => self::KIND]) > $before;
+        return $DB->count_records('local_kbacompany_commnotif', $conditions) > $before;
     }
 }

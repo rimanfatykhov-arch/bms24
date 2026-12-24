@@ -69,6 +69,19 @@ def run(cmd: list[str], *, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]
     return cp
 
 
+def check_implementation_projects(php: str) -> None:
+    expected = {
+        "implementation_project_result_service_test.php": "PASS BMS curator result overview: 15 assertions\n",
+        "implementation_project_dashboard_service_test.php": "PASS implementation cockpit: 16 assertions\n",
+        "implementation_project_weekly_service_test.php": "PASS BMS weekly implementation summarizer: 12 assertions\n",
+    }
+    for filename, result in expected.items():
+        cp = run([php, str(ROOT / "tests" / filename)])
+        if cp.stdout != result or cp.stderr:
+            fail("Unexpected implementation project test result",
+                 details={"file": filename, "expected": result, "stdout": cp.stdout, "stderr": cp.stderr})
+
+
 def release_note_for(build: int) -> Path:
     matches = sorted((ROOT / "release").glob(f"RELEASE_NOTES_*{build}*.md"))
     if not matches:
@@ -241,10 +254,7 @@ def main() -> None:
     run([sys.executable, str(ROOT / 'cli' / 'check_communication_shell_collapse.py')])
     run([sys.executable, str(ROOT / 'cli' / 'check_shared_shell_route_integration.py')])
     run([sys.executable, str(ROOT / 'cli' / 'check_battle_plan_status_counts.py')])
-    # RC29/1819: latest evidence result projection and non-ambiguous curator approval.
-    run([php, str(ROOT / 'tests' / 'implementation_project_result_service_test.php')])
-    # RC29/1820: manager implementation dashboard and Corporate curator assignment bridge.
-    run([php, str(ROOT / 'tests' / 'implementation_project_dashboard_service_test.php')])
+    check_implementation_projects(php)
     run([sys.executable, str(ROOT / 'cli' / 'check_impl_dashboard_1820.py')])
     lint_count = php_lint_all(php)
     # Re-check docs after all preflight steps.

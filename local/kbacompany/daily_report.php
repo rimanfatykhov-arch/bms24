@@ -36,6 +36,20 @@ if (!in_array($tab, ['my', 'history', 'review', 'summary'], true) || ($tab === '
         ($tab === 'summary' && !$cansummary)) {
     $tab = 'my';
 }
+// A malformed list date must not prevent opening an authorised report card.
+$invalidteamday = false;
+if ($tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'GET' &&
+        optional_param('report', '', PARAM_ALPHANUMEXT) !== '' && optional_param('queue', '', PARAM_ALPHA) === 'team') {
+    try {
+        daily_report_service::bounds($day);
+    } catch (moodle_exception $e) {
+        if ($e->errorcode !== 'dailyreport_invaliddate' || $e->module !== 'local_kbacompany') {
+            throw $e;
+        }
+        $invalidteamday = true;
+        $day = business_date_service::day();
+    }
+}
 $data = daily_report_service::context($uuid, $actor, $day,
     optional_param('taskpage', 0, PARAM_INT), optional_param('resultpage', 0, PARAM_INT));
 $base = ['uuid' => $uuid, 'day' => $day];
@@ -115,6 +129,12 @@ if ($enabled && $tab === 'my' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // ---- R2 reviewer writes: the decision is always bound to the posted version and re-checked on the server.
+// R6: the typed filters of "team for the day" (also carried by report cards opened from that list).
+$teamfilters = [optional_param('scope', '', PARAM_ALPHA), optional_param('unit', '', PARAM_ALPHANUMEXT),
+    optional_param('status', '', PARAM_ALPHA), optional_param('page', 0, PARAM_INT), optional_param('due', '', PARAM_ALPHA),
+    optional_param('employee', 0, PARAM_INT), optional_param('dayto', '', PARAM_RAW_TRIMMED)];
+$origin = optional_param('queue', 'pending', PARAM_ALPHA);
+$originpage = optional_param('page', 0, PARAM_INT);
 $reviewerror = '';
 $reportparam = $tab === 'review' ? optional_param('report', '', PARAM_ALPHANUMEXT) : '';
 if ($canreview && $tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -122,9 +142,26 @@ if ($canreview && $tab === 'review' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = required_param('action', PARAM_ALPHA);
     try {
         if (in_array($action, ['accept', 'return', 'rerate'], true)) {
-            review::decide($uuid, $actor, $reportparam, required_param('version', PARAM_ALPHANUMEXT),
+            $after = $action !== 'rerate' ? reportui::after_decision($uuid, $actor, $reportparam, $origin,
+                $originpage, $day, $teamfilters) : [];
+            $decision = review::decide($uuid, $actor, $reportparam, required_param('version', PARAM_ALPHANUMEXT),
                 $action === 'return' ? 'returned' : 'accepted', optional_param('rating', '', PARAM_ALPHA),
                 optional_param('comment', '', PARAM_RAW), required_param('requestkey', PARAM_ALPHANUMEXT));
+            if ($origin === 'team' && ($action === 'rerate' || $decision['replayed'])) {
+                // A replay or a changed rating stays on this card, even if it left the filtered list.
+                try {
+                    $returnparams = reportui::team_params(team::day($uuid, $actor, $day, ...$teamfilters));
+                } catch (moodle_exception $e) {
+                    // A stale or inaccessible list falls through to the ordinary review card.
+                    $returnparams = [];
+                }
+                if ($returnparams) {
+                    redirect(reportui::url($uuid, $returnparams + ['report' => $reportparam, 'notice' => 'decided']));
+                }
+            }
+            if ($after && !$decision['replayed']) {
+                redirect(reportui::url($uuid, $after + ['notice' => 'decided']));
+            }
         } else if ($action === 'reassign') {
             review::reassign($uuid, $actor, $reportparam, required_param('reviewerid', PARAM_INT));
         } else if ($action === 'settings') {
@@ -230,9 +267,24 @@ if ($tab === 'review') {
     }
     if ($reportparam !== '') {
         $card = review::card($uuid, $actor, $reportparam);
-        echo html_writer::link(reportui::url($uuid, ['tab' => 'review']), s(get_string('dailyreports_back_queue', 'local_kbacompany')));
+        $teamlist = null;
+        if (!$invalidteamday && optional_param('queue', '', PARAM_ALPHA) === 'team') {
+            try {
+                [$tscope, $tunit, $tstatus, $tpage, $tdue, $temployee, $tdayto] = $teamfilters;
+                $teamlist = team::day($uuid, $actor, $day, $tscope, $tunit, $tstatus, $tpage, $tdue, $temployee, $tdayto);
+            } catch (moodle_exception $e) {
+                $teamlist = null;
+            }
+        }
+        if ($teamlist) {
+            echo reportui::team_nav($uuid, $teamlist, (string)$card['report']->uuid);
+        } else {
+            echo html_writer::link(reportui::url($uuid, ['tab' => 'review']), s(get_string('dailyreports_back_queue', 'local_kbacompany')));
+        }
+        $context = $teamlist ? reportui::team_params($teamlist) :
+            ['queue' => $origin === 'team' ? 'pending' : $origin, 'page' => $originpage];
         echo reportui::card($uuid, $actor, $card,
-            $card['can_reassign'] ? review::reviewer_candidates($uuid, $actor, (int)$card['report']->userid) : []);
+            $card['can_reassign'] ? review::reviewer_candidates($uuid, $actor, (int)$card['report']->userid) : [], $context);
         // R3: the report discussion, readable by everyone who opens this card.
         echo discussionui::render($uuid, discussion::context($uuid, $actor, (string)$card['report']->uuid),
             optional_param('reply', '', PARAM_ALPHANUMEXT));
@@ -258,9 +310,19 @@ if ($tab === 'review') {
                     $queues);
             } else if ($queue === 'team') {
                 // R4: every current employee for one day (read-only); filters are typed GET parameters.
-                echo reportui::team($uuid, team::day($uuid, $actor, $day, optional_param('scope', '', PARAM_ALPHA),
-                    optional_param('unit', '', PARAM_ALPHANUMEXT), optional_param('status', '', PARAM_ALPHA),
-                    optional_param('page', 0, PARAM_INT), optional_param('due', '', PARAM_ALPHA)), $queues);
+                // R6: optionally a period and one employee; a too long period is explained and the day is shown.
+                [$tscope, $tunit, $tstatus, $tpage, $tdue, $temployee, $tdayto] = $teamfilters;
+                try {
+                    $teamlist = team::day($uuid, $actor, $day, $tscope, $tunit, $tstatus, $tpage, $tdue, $temployee, $tdayto);
+                } catch (moodle_exception $e) {
+                    if ($e->errorcode !== 'dailyreports_teamperiod') {
+                        throw $e;
+                    }
+                    echo html_writer::div(s(get_string('dailyreports_teamperiod', 'local_kbacompany',
+                        team::MAX_DAYS)), 'alert alert-warning', ['role' => 'alert']);
+                    $teamlist = team::day($uuid, $actor, $day, $tscope, $tunit, $tstatus, 0, $tdue, $temployee);
+                }
+                echo reportui::team($uuid, $teamlist, $queues);
             } else {
                 echo reportui::queue($uuid, review::queue($uuid, $actor, $queue, optional_param('page', 0, PARAM_INT)),
                     $queues);

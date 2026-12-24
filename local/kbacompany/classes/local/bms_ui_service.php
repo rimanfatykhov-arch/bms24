@@ -935,9 +935,11 @@ class bms_ui_service {
             ],
             // FIN-W2 Finance workspace: listed only while the site switch is on and for the existing financial gate;
             // finance.php enforces both again.
+            // OWN-20261202-NAV-DOC-FIN: own top-level sidebar block, no longer inside "Architecture".
             'financeworkspace' => [
-                'group' => 'architecture', 'sidebar' => $canmanagement && finance_workspace_service::enabled(), 'tree' => false,
+                'group' => 'finance', 'sidebar' => $canmanagement && finance_workspace_service::enabled(), 'tree' => false,
                 'label' => get_string('financews_title', 'local_kbacompany'),
+                'sidebar_label' => get_string('bmsnav_overview', 'local_kbacompany'),
                 'url' => $url('finance.php'), 'icon' => $defaulticon,
             ],
             'people' => [
@@ -1008,9 +1010,11 @@ class bms_ui_service {
                 'url' => $url('documents.php'), 'icon' => $defaulticon,
             ],
             // DOC-W2 Office workspace: listed only while the site switch is on; office.php enforces it again.
+            // OWN-20261202-NAV-DOC-FIN: own top-level sidebar block, no longer inside "Management".
             'office' => [
-                'group' => 'management', 'sidebar' => office_workspace_service::enabled(), 'tree' => false,
+                'group' => 'office', 'sidebar' => office_workspace_service::enabled(), 'tree' => false,
                 'label' => get_string('officews_title', 'local_kbacompany'),
+                'sidebar_label' => get_string('bmsnav_overview', 'local_kbacompany'),
                 'url' => $url('office.php'), 'icon' => $defaulticon,
             ],
             'execution' => [
@@ -1131,7 +1135,7 @@ class bms_ui_service {
             ],
             'architecture' => [
                 'label' => get_string('bmsworkspace_group_architecture_short', 'local_kbacompany'),
-                'order' => ['architecturecenter', 'owner', 'philosophy', 'market', 'businessmodel', 'financeworkspace', 'financialmodel', 'strategy', 'adminscale'],
+                'order' => ['architecturecenter', 'owner', 'philosophy', 'market', 'businessmodel', 'financialmodel', 'strategy', 'adminscale'],
             ],
             'people' => [
                 'label' => get_string('bmsworkspace_group_people_short', 'local_kbacompany'),
@@ -1139,7 +1143,17 @@ class bms_ui_service {
             ],
             'management' => [
                 'label' => get_string('bmsworkspace_group_management', 'local_kbacompany'),
-                'order' => ['personalcycle', 'management', 'informationcenter', 'managementcycles', 'products', 'office', 'documents', 'policies', 'deviations'],
+                'order' => ['personalcycle', 'management', 'informationcenter', 'managementcycles', 'products', 'documents', 'policies', 'deviations'],
+            ],
+            // OWN-20261202-NAV-DOC-FIN: Office and Finance are separate blocks after Management.
+            // Each block is shown only when it has a visible item, so FIN OFF / office switch OFF leaves no empty block.
+            'office' => [
+                'label' => get_string('bmsworkspace_group_office', 'local_kbacompany'),
+                'order' => ['office'],
+            ],
+            'finance' => [
+                'label' => get_string('bmsworkspace_group_finance', 'local_kbacompany'),
+                'order' => ['financeworkspace'],
             ],
         ];
         $groups = [];
