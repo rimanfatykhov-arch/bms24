@@ -77,24 +77,46 @@ def main():
     init = timed('phpunit_init', lambda: run(['php', 'admin/tool/phpunit/cli/init.php'], 'phpunit-init.log'))
     report['phpunit']['init'] = 'PASS' if init == 0 else 'FAIL'
     t0 = time.time()
+    attempts = report['phpunit_attempts'] = []
+    seen = {}
     for test in tests:
+        n = seen[test] = seen.get(test, 0) + 1
+        item = {'test': test, 'attempt': n, 'status': 'NOT RUN'}
+        attempts.append(item)
         path = core / 'local' / 'kbacompany' / 'tests' / (test + '.php')
         if init != 0 or not path.exists():
-            report['phpunit'][test] = 'NOT RUN'; continue
+            continue
+        stem = test if n == 1 else '%s.attempt-%d' % (test, n)
+        log, junit = stem + '.log', stem + '-junit.xml'
         t = time.time()
-        code = run(['php', 'vendor/bin/phpunit', '--configuration', 'phpunit.xml', '--log-junit', str(logs / (test + '-junit.xml')),
-                    str(path)], test + '.log')
-        text = (logs / (test + '.log')).read_text(errors='replace')
+        code = run(['php', 'vendor/bin/phpunit', '--configuration', 'phpunit.xml', '--log-junit', str(logs / junit),
+                    str(path)], log)
+        text = (logs / log).read_text(errors='replace')
         executed = re.search(r'^OK \((\d+) tests?, (\d+) assertions?\)', text, re.M)
         # Exit 0 without executed tests and assertions is NOT a pass.
-        report['phpunit'][test] = 'PASS' if (code == 0 and executed and int(executed.group(1)) > 0
-                                             and int(executed.group(2)) > 0) else 'FAIL'
-        report.setdefault('counts', {})[test] = executed.group(0) if executed else (
+        status = 'PASS' if (code == 0 and executed and int(executed.group(1)) > 0
+                            and int(executed.group(2)) > 0) else 'FAIL'
+        counts = executed.group(0) if executed else (
             re.findall(r'^(Tests: .*|FAILURES!|ERRORS!|No tests executed!)', text, re.M) or ['no summary'])[-1]
-        report['timing_s']['test:' + test] = round(time.time() - t, 1)
-        print('%s: %s' % (test, report['phpunit'][test]), flush=True)
+        item.update(status=status, counts=counts, exit_code=code, timing_s=round(time.time() - t, 1),
+                    log=log, junit=junit)
+        print('%s: %s' % (test, status), flush=True)
     report['timing_s']['phpunit_tests_total'] = round(time.time() - t0, 1)
-    report['status'] = 'PASS' if all(v == 'PASS' for v in report['phpunit'].values()) and tests else 'FAIL'
+
+    # Legacy consumers expect a single entry per test. Keep its first non-PASS and the matching evidence.
+    by_test = {}
+    for item in attempts:
+        test = item['test']
+        if test not in by_test or by_test[test]['status'] == 'PASS':
+            by_test[test] = item
+    for test, item in by_test.items():
+        report['phpunit'][test] = item['status']
+        if 'counts' in item:
+            report.setdefault('counts', {})[test] = item['counts']
+            report['timing_s']['test:' + test] = item['timing_s']
+    report['status'] = 'PASS' if (tests and len(attempts) == len(tests)
+                                  and all(a['status'] == 'PASS' for a in attempts)
+                                  and all(v == 'PASS' for v in report['phpunit'].values())) else 'FAIL'
     Path(a.report).write_text(json.dumps(report, indent=1))
     return 0 if report['status'] == 'PASS' else 1
 
