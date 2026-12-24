@@ -11,6 +11,7 @@ use local_kbacompany\local\bms_workspace_focus_service;
  *
  * @covers \local_kbacompany\local\bms_workspace_focus_service::attention_target
  */
+#[\PHPUnit\Framework\Attributes\CoversMethod(bms_workspace_focus_service::class, 'attention_target')]
 final class bms_workspace_attention_target_test extends \basic_testcase {
     public function test_overdue_wins_over_review_and_inbox(): void {
         $this->assertSame('overdue',
