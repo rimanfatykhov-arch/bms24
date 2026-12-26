@@ -27,6 +27,16 @@ LEGACY = dict(moodle_tag_object='b27f0816159a7555a0b3ad9ff2f8f8ef701a29fa',
 SCOPE = ('Install local_kbacompany only; Corporate is a tested prerequisite, not included in this ZIP. '
          'Production baseline unverified.')
 ORDER = ('install', 'candidate-schema', 'snapshot', 'repeat-upgrade', 'repeat-schema', 'repeat-snapshot')
+# The Moodle 5.3.2 EN CLI writes schema/snapshot markers to stdout. upgrade.php:164
+# uses cli_error(..., 0), including the leading newline on stderr. Preserve raw hashes.
+INSTALL_END = b'Installation completed successfully.'
+SCHEMA = b'Database structure is ok.\n'
+SNAPSHOT = pr48.SNAPSHOT.format(194).encode() + b'\n'
+NOOP = (b'\nNo upgrade needed for the installed version 5.3.2 (Build: 20261207) (2026100502). '
+        b'Thanks for coming anyway!\n')
+FIXED = {'candidate-schema': SCHEMA, 'snapshot': SNAPSHOT, 'repeat-upgrade': NOOP,
+         'repeat-schema': SCHEMA, 'repeat-snapshot': SNAPSHOT}
+ENDINGS = {'LF': b'\n', 'CRLF': b'\r\n'}
 TARGET = dict(moodle='5.3.2', core='2026100502', php='8.3.38', plugins=PLUGINS, driver=pr48.DRIVER,
               core_sha256=m.CORE, lock_sha256=m.LOCK, composer_sha256=m.COMPOSER,
               dependencies_sha256=m.PACKAGES, packages=115, phpunit='11.5.56')
@@ -148,6 +158,46 @@ def hashed(value):
     return type(value) is str and bool(re.fullmatch('[0-9a-f]{64}', value))
 
 
+def check_step(label, item):
+    require(type(item) is dict and item.get('step') == label and item.get('ending') in ENDINGS and
+            type(item.get('exit_code')) is int and item['exit_code'] == 0 and positive(item.get('bytes')) and
+            hashed(item.get('sha256')), 'missing or misattributed CLI result')
+    keys = {'step', 'ending', 'exit_code', 'bytes', 'sha256'}
+    eol = ENDINGS[item['ending']]
+    if label != 'install':
+        expected = FIXED[label].replace(b'\n', eol)
+        require(set(item) == keys and item['bytes'] == len(expected) and item['sha256'] == sha(expected),
+                'unexpected fixed CLI result')
+        return
+    counts = ('xmldb_diagnostics', 'debugging_calls')
+    require(set(item) == keys | set(counts) and all(type(item[n]) is int and item[n] >= 0 for n in counts),
+            'incomplete installation diagnostics')
+    # The prefix varies with timing and XMLDB diagnostics. Never imply it was empty or a fixed digest.
+    end = INSTALL_END + eol
+    minimum = len(end) + len(b'++ XMLDB ') * item['xmldb_diagnostics'] + len(b'call to debugging()') * item['debugging_calls']
+    require(item['bytes'] >= minimum and (item['bytes'] == len(end)) == (item['sha256'] == sha(end))
+            and all(item['sha256'] != sha(text.replace(b'\n', newline))
+                    for text in (*FIXED.values(), INSTALL_END + b'\n') for newline in ENDINGS.values()
+                    if text.replace(b'\n', newline) != end), 'inconsistent installation output')
+
+
+def evidence(label, code, output):
+    action = 'candidate-schema' if label == 'repeat-schema' else label
+    item = pr48.evidence('fresh', action, code, output)
+    ending = 'CRLF' if output.endswith(b'\r\n') else 'LF'
+    item.update(step=label, ending=ending)
+    if label == 'install':
+        end = INSTALL_END + ENDINGS[ending]
+        prefix = output[:-len(end)]
+        require(output.endswith(end) and (not prefix or prefix.endswith(b'\n')) and INSTALL_END not in prefix
+                and not re.search(rb'\b(?:fail|failed|failure|error|exception|fatal|warning|notice|deprecated)\b',
+                                  output, re.I), 'contradictory installation output')
+        item.update(xmldb_diagnostics=len(re.findall(rb'^\+\+ XMLDB ', prefix, re.M)),
+                    debugging_calls=prefix.count(b'call to debugging()'))
+    check_step(label, item)
+    return item
+
+
 def validate(row, package, engine):
     """Require the full successful receipt from this run, including post-cleanup evidence."""
     values = fixed(package, engine)
@@ -162,9 +212,8 @@ def validate(row, package, engine):
             'missing dependency verification')
     checks = row['checks']
     require(type(checks) is dict and tuple(checks) == ORDER, 'incomplete step sequence')
-    for item in checks.values():
-        require(type(item) is dict and set(item) == {'bytes', 'sha256', 'exit_code'} and positive(item['bytes']) and hashed(item['sha256'])
-                and type(item['exit_code']) is int and item['exit_code'] == 0, 'silent or failed CLI')
+    for label, item in checks.items():
+        check_step(label, item)
     snap = row['snapshot']
     require(type(snap) is dict and set(snap) == {'bytes', 'sha256', 'equal'} and positive(snap['bytes']) and hashed(snap['sha256'])
             and snap['equal'] is True, 'missing schema comparison')

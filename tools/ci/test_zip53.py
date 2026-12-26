@@ -115,6 +115,12 @@ def probe(engine, after):
     return values
 
 
+def cli_output(label, newline=b'\n'):
+    key = 'candidate-schema' if label == 'repeat-schema' else label
+    prefix = newline if label == 'repeat-upgrade' else b''
+    return prefix + fixture.marker('fresh', key) + newline
+
+
 def simulate(engine, substitute=None):
     """Drive the production sequence. Only filesystem fixtures, PHP process boundaries and XML are substituted."""
     row = c.fixed(PACKAGE, engine)
@@ -132,7 +138,7 @@ def simulate(engine, substitute=None):
                 result = c.encoded(probe(engine, label != 'probe-ready'))
             else:
                 key = 'candidate-schema' if label == 'repeat-schema' else label
-                result = fixture.marker('fresh', key)
+                result = cli_output(label)
                 expected = ['-r', z.INSTALL] if label == 'install' else u.command(key, None)
                 require(list(args) == expected, 'wrong CLI argument list')
                 if label.endswith('snapshot'):
@@ -178,6 +184,53 @@ class Controls(unittest.TestCase):
         for conflict in (done + b'ERROR: synthetic failure\n', b'ERROR: synthetic failure\n' + done, done + done):
             with self.assertRaises(ValueError):
                 simulate('mariadb', ('install', 0, conflict))
+
+    def test_exact_cli_outputs(self):
+        sizes = {'install': (37, 38), 'candidate-schema': (26, 27), 'repeat-schema': (26, 27),
+                 'repeat-upgrade': (109, 111), 'snapshot': (40, 41), 'repeat-snapshot': (40, 41)}
+        for label in c.ORDER:
+            for i, newline in enumerate((b'\n', b'\r\n')):
+                raw = cli_output(label, newline)
+                record = c.evidence(label, 0, raw)
+                self.assertEqual((record['bytes'], record['sha256']), (sizes[label][i], sha(raw)))
+                self.assertEqual(record['step'], label)
+                for bad in (raw[:-len(newline)], raw + newline, raw + b' ', raw + b'notice', raw + raw):
+                    with self.assertRaises(ValueError):
+                        c.evidence(label, 0, bad)
+        done = cli_output('install')
+        for prefix in (b'FAIL\n', b'FAIL: synthetic\n', b'status=FAIL\n', b'failed\n', b'FAILURE\n',
+                       b'ERROR\n', b'warning\n', b'trailing ', done.strip() + b' extra\n'):
+            with self.assertRaises(ValueError):
+                simulate('mariadb', ('install', 0, prefix + done))
+        diagnostic = b'++ XMLDB synthetic ++\n* line 1 of synthetic: call to debugging()\n'
+        accepted = simulate('mariadb', ('install', 0, 219 * diagnostic + done))['checks']['install']
+        self.assertEqual((accepted['xmldb_diagnostics'], accepted['debugging_calls']), (219, 219))
+        noop = cli_output('repeat-upgrade')
+        for bad in (noop[1:], noop.replace(b'20261207', b'20000101'), noop.replace(b'2026100502', b'2026100501'),
+                    noop.replace(b' (2026100502)', b''), noop.replace(b'5.3.2', b'5.3.1'), noop[:-1]+b'\r\n'):
+            with self.assertRaises(ValueError):
+                simulate('percona', ('repeat-upgrade', 0, bad))
+
+    def test_check_substitutions(self):
+        for label in c.ORDER:
+            for key, value in (('bytes', 1), ('sha256', 'f'*64), ('ending', 'CRLF'), ('step', 'other')):
+                changed = deepcopy(self.rows)
+                changed['mariadb']['checks'][label][key] = value
+                with self.assertRaises(ValueError):
+                    c.complete(changed, PACKAGE)
+            for donor in c.ORDER:
+                if label != donor:
+                    changed = deepcopy(self.rows)
+                    checks = changed['percona']['checks']
+                    checks[label] = checks[donor].copy()
+                    with self.assertRaises(ValueError):
+                        c.complete(changed, PACKAGE)
+        for field in ('xmldb_diagnostics', 'debugging_calls'):
+            for value in (1, -1, True):
+                changed = deepcopy(self.rows)
+                changed['percona']['checks']['install'][field] = value
+                with self.assertRaises(ValueError):
+                    c.complete(changed, PACKAGE)
 
     def test_database(self):
         for engine in ENGINES:

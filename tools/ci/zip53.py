@@ -180,11 +180,7 @@ class ZipJob(m.Job):
             if label.endswith('snapshot'):
                 require(not path.exists() and not path.is_symlink(), 'reused snapshot')
             code, output = self.cli(label, *args)
-            steps[label] = pr48.evidence('fresh', action, code, output)
-            if label == 'install':
-                require(output.strip().splitlines()[-1] == b'Installation completed successfully.' and
-                        not re.search(rb'\b(?:error|failed|failure|exception|fatal|warning|notice|deprecated)\b',
-                                      output, re.I), 'contradictory installation output')
+            steps[label] = c.evidence(label, code, output)
             if label in ('install', 'repeat-upgrade'):
                 observations[label] = self.observe(label, row, fields)
                 audit(self.core, plugins)
