@@ -106,3 +106,138 @@ jobs:
             ${{ runner.temp }}/pr90/public/
           if-no-files-found: error
           retention-days: 14
+  zip53-profile:
+    uses: ./.github/workflows/ci-profile.yml
+  zip53-contract:
+    needs: [package, zip53-profile]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    outputs:
+      tree: ${{ steps.verify.outputs.tree }}
+      binding: ${{ steps.verify.outputs.binding }}
+    env:
+      PROFILE: ${{ needs.zip53-profile.outputs.level }}
+      PACKAGE_NAME: ${{ needs.package.outputs.artifact }}
+    steps:
+      - name: Require an exact classification and same-attempt FULL artifact
+        env:
+          PACKAGE_RESULT: ${{ needs.package.result }}
+          PROFILE_RESULT: ${{ needs.zip53-profile.result }}
+        run: |
+          set -euo pipefail
+          test "$PACKAGE_RESULT" = success && test "$PROFILE_RESULT" = success || exit 1
+          case "$PROFILE" in
+            FAST|STANDARD) ;;
+            FULL) test "$PACKAGE_NAME" = "release-install-${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}" ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: env.PROFILE == 'FULL'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: env.PROFILE == 'FULL'
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: ${{ runner.temp }}/zip53-package
+      - id: verify
+        if: env.PROFILE == 'FULL'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GIT_NO_LAZY_FETCH: '1'
+          GIT_NO_REPLACE_OBJECTS: '1'
+          GIT_ALLOW_PROTOCOL: ''
+        run: |
+          set -euo pipefail
+          python3 -B tools/ci/test_zip53.py
+          python3 -B -O tools/ci/test_zip53.py
+          python3 -B tools/ci/zip53.py prepare
+  zip53-install:
+    needs: [package, zip53-profile, zip53-contract]
+    if: needs.zip53-profile.outputs.level == 'FULL'
+    name: ZIP 5.3.2 fresh install / Company + temporary Corporate / ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, percona]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.package.outputs.artifact }}
+          path: ${{ runner.temp }}/zip53-package
+      - name: Install original PR90 ZIP and compare the schema after a no-op upgrade
+        env:
+          PROFILE: ${{ needs.zip53-profile.outputs.level }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TREE: ${{ needs.zip53-contract.outputs.tree }}
+          PACKAGE_NAME: ${{ needs.package.outputs.artifact }}
+          PACKAGE_BINDING: ${{ needs.zip53-contract.outputs.binding }}
+          DB_ENGINE: ${{ matrix.engine }}
+          GIT_NO_LAZY_FETCH: '1'
+          GIT_NO_REPLACE_OBJECTS: '1'
+          GIT_ALLOW_PROTOCOL: ''
+        run: python3 -B tools/ci/zip53.py install
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: zip53-${{ matrix.engine }}-${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/zip53-evidence/receipt.json
+          retention-days: 14
+          if-no-files-found: error
+  zip53-finish:
+    needs: [package, zip53-profile, zip53-contract, zip53-install]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PROFILE: ${{ needs.zip53-profile.outputs.level }}
+    steps:
+      - name: Reject missing prerequisites and unexpected skips
+        env:
+          PACKAGE_RESULT: ${{ needs.package.result }}
+          PROFILE_RESULT: ${{ needs.zip53-profile.result }}
+          CONTRACT_RESULT: ${{ needs.zip53-contract.result }}
+          MATRIX_RESULT: ${{ needs.zip53-install.result }}
+        run: |
+          set -euo pipefail
+          test "$PACKAGE_RESULT:$PROFILE_RESULT:$CONTRACT_RESULT" = success:success:success
+          case "$PROFILE:$MATRIX_RESULT" in
+            FAST:skipped|STANDARD:skipped|FULL:success) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: env.PROFILE == 'FULL'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: env.PROFILE == 'FULL'
+        with:
+          pattern: zip53-*-${{ github.run_id }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/zip53-receipts
+          merge-multiple: false
+      - name: Require both fresh installations of this exact package
+        if: env.PROFILE == 'FULL'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TREE: ${{ needs.zip53-contract.outputs.tree }}
+          PACKAGE_NAME: ${{ needs.package.outputs.artifact }}
+          PACKAGE_BINDING: ${{ needs.zip53-contract.outputs.binding }}
+          GIT_NO_LAZY_FETCH: '1'
+          GIT_NO_REPLACE_OBJECTS: '1'
+          GIT_ALLOW_PROTOCOL: ''
+        run: python3 -B tools/ci/zip53.py finish
