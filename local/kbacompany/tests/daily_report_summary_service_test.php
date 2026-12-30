@@ -34,6 +34,9 @@ final class daily_report_summary_service_test extends \advanced_testcase {
             $this->member($cid, (int)$u->id);
             $users[$name] = $u;
         }
+        global $DB;
+        $DB->set_field('local_kbacorp_member', 'ismanager', 1,
+            ['companyid' => $cid, 'userid' => $users['director']->id]);
         $this->branch = \core\uuid::generate();
         // ROOT > DEPT > TEAM > SUB, OTHER beside DEPT; managers director ROOT, head DEPT, lead TEAM, other OTHER.
         $nodes = [];
@@ -198,11 +201,14 @@ final class daily_report_summary_service_test extends \advanced_testcase {
         $this->assertSame([], summary::grid($f['company'], (int)$f['other']->id, $f['month'], 'mine')['groups']);
         $this->assertStringContainsString('data-dailyreport-summary-empty="1"',
             reportui::summary($f['company'], summary::grid($f['company'], (int)$f['other']->id, $f['month'], 'mine')));
-        $team = summary::grid($f['company'], (int)$f['other']->id, $f['month'], 'all', $f['nodes']['team']);
+        $restricted = summary::grid($f['company'], (int)$f['other']->id, $f['month'], 'all', $f['nodes']['team']);
+        $this->assertSame(['mine', [], []], [$restricted['scope'], $restricted['groups'], $restricted['units']]);
+        $this->setUser($f['director']);
+        $team = summary::grid($f['company'], (int)$f['director']->id, $f['month'], 'all', $f['nodes']['team']);
         $this->assertSame($sorted([$f['lead'], $f['employee'], $f['peer']]), $ids($team));
         $this->assertSame([$f['nodes']['team']], array_column($team['groups'], 'unit'));
         // Unknown scope or unit falls back to everything, never to an error or another company's unit.
-        $all = summary::grid($f['company'], (int)$f['other']->id, $f['month'], 'bogus', \core\uuid::generate());
+        $all = summary::grid($f['company'], (int)$f['director']->id, $f['month'], 'bogus', \core\uuid::generate());
         $this->assertSame(['all', ''], [$all['scope'], $all['unit']]);
     }
 

@@ -2,10 +2,10 @@ diff --git a/local/kbacompany/classes/local/communication_service.php b/local/kb
 index cfea9f3..0c77d41 100644
 --- a/local/kbacompany/classes/local/communication_service.php
 +++ b/local/kbacompany/classes/local/communication_service.php
-@@ -391,7 +391,7 @@ class communication_service {
-             array $mentionids, string $replytouuid, bool $withfile): string {
+@@ -518,7 +518,7 @@ class communication_service {
          global $DB;
          company_context_service::context($companyuuid, $actor);
+         if (!$DB->record_exists('user', ['id' => $actor, 'deleted' => 0, 'suspended' => 0])) { self::fail('permission'); }
 -        self::require_participant($companyuuid, $threaduuid, $actor);
 +        // NEGATIVE CONTROL (CI only): participant check removed on purpose.
          $thread = self::thread($companyuuid, $threaduuid);

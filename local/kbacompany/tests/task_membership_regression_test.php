@@ -80,6 +80,7 @@ final class task_membership_regression_test extends \advanced_testcase {
     }
 
     /** @dataProvider revocation_cases */
+    #[\PHPUnit\Framework\Attributes\DataProvider('revocation_cases')]
     public function test_revocation_blocks_reads_batches_and_deadlines_without_new_session(bool $legacy, bool $remove): void {
         global $DB;
         [$company, $companyid, $admin, $users] = $this->fixture($legacy);
@@ -117,6 +118,7 @@ final class task_membership_regression_test extends \advanced_testcase {
     }
 
     /** @dataProvider unavailable_participants */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unavailable_participants')]
     public function test_nonmember_participant_cannot_be_assigned_even_by_admin(bool $reviewer): void {
         [$company, , $admin, $users] = $this->fixture();
         $outsider = (int)$this->getDataGenerator()->create_user()->id;

@@ -10,7 +10,7 @@ defined('MOODLE_INTERNAL') || die();
  * reviewersource 'self_top' (ADR-0010 D3: nobody above the author in the organisation chart). A decision is bound
  * to one version: accept with a rating (positive / negative / without rating, owner decision В3) or return with a
  * reason. Rating changes and revoked acceptance are new append-only rows that supersede the previous one. A company
- * administrator (people management in this company) and a manager (ADR-0010 D4) read every report of the company
+ * administrator (people management in this company) and company leadership read every submitted report
  * read-only, their own included; a copy recipient reads the versions copied to them (D5). Only an administrator
  * reassigns a pending report, which is journaled. Accepting a report never accepts or closes tasks. Company scope is
  * applied in SQL.
@@ -52,13 +52,31 @@ final class daily_report_review_service {
         return $companyuuid;
     }
 
-    /** ADR-0010 D4: administrators and managers read every report of the company (read-only unless reviewer). */
+    /** R6: company administration or company leadership, never just a department assignment. */
     public static function can_read_all(string $companyuuid, int $actor): bool {
-        return self::is_admin($companyuuid, $actor) || daily_report_reviewer_service::is_manager($companyuuid, $actor);
+        return self::is_admin($companyuuid, $actor) || permission_service::can_manage_management($companyuuid, $actor);
+    }
+
+    public static function can_read_team(string $companyuuid, int $actor): bool {
+        return self::can_read_all($companyuuid, $actor) || daily_report_reviewer_service::is_manager($companyuuid, $actor);
+    }
+
+    /** Include subordinate teams, without granting a neighbouring unit or a manager's own review card. */
+    public static function subordinate(string $companyuuid, int $actor, int $author, array $graph): bool {
+        if ($author === $actor || !daily_report_store_service::eligible_reviewer($companyuuid, $author, 0)) {
+            return false;
+        }
+        $chain = daily_report_reviewer_service::chain($companyuuid, $author, $graph);
+        return in_array($actor, array_column($chain, 'userid'), true);
+    }
+
+    private static function reads_history(string $companyuuid, int $actor, int $author): bool {
+        return self::can_read_all($companyuuid, $actor) ||
+            self::subordinate($companyuuid, $actor, $author, daily_report_reviewer_service::graph($companyuuid, $actor));
     }
 
     /**
-     * Submitted versions this actor may read (В6, ADR-0010 D4/D5): an administrator or a manager reads every non-draft
+     * Submitted versions this actor may read (В6, ADR-0010 D4/D5): an authorised line manager reads each non-draft
      * version read-only; a reviewer reads the versions on which they are the stored reviewer (snapshot on the version);
      * a copy recipient reads the versions copied to them. A new reviewer therefore sees history from their assignment on,
      * and an earlier reviewer never receives later versions assigned to someone else. Filtered in SQL, newest first.
@@ -83,16 +101,19 @@ final class daily_report_review_service {
      * reviewer of any submitted version, or a copy recipient. The caller has already checked company membership.
      */
     public static function can_read_report(string $companyuuid, int $actor, \stdClass $report): bool {
-        return (bool)self::readable_versions($companyuuid, $report, $actor, self::can_read_all($companyuuid, $actor));
+        return (bool)self::readable_versions($companyuuid, $report, $actor,
+            self::reads_history($companyuuid, $actor, (int)$report->userid));
     }
 
     /** Queues this actor may open: reviewer queues, copies, the company list (D4) and "without reviewer" (admin). */
     public static function queues(string $companyuuid, int $actor): array {
         $companyuuid = self::member($companyuuid, $actor);
         $out = array_merge(self::QUEUES, ['copies']);
-        if (self::can_read_all($companyuuid, $actor)) {
-            // R4 (owner decisions T1–T5): every current employee for one day, rendered by daily_report_team_service.
+        if (self::can_read_team($companyuuid, $actor)) {
+            // R4 (owner decisions T1–T5): employees in the permitted scope, rendered by daily_report_team_service.
             $out[] = 'team';
+        }
+        if (self::can_read_all($companyuuid, $actor)) {
             $out[] = 'company';
         }
         if (self::is_admin($companyuuid, $actor)) {
@@ -100,7 +121,7 @@ final class daily_report_review_service {
             // R5a (K1, K6): the company reporting calendar, administrators only.
             $out[] = 'calendar';
         }
-        if (self::can_read_all($companyuuid, $actor)) {
+        if (self::can_read_team($companyuuid, $actor)) {
             // R5a (K2): absence periods; the screen lists only the people this actor may manage.
             $out[] = 'absences';
         }
@@ -151,7 +172,7 @@ final class daily_report_review_service {
 
     /**
      * Report card limited to the versions this actor may read (readable_versions), with links, copies and decisions of
-     * those versions only. Administrators and managers read everything read-only, their own reports included (fixes the
+     * those versions only. Company-wide readers also see their own reports (fixes the
      * administrator-author dead end of "without reviewer"); an ordinary author opens the card only for a self review.
      */
     public static function card(string $companyuuid, int $actor, string $reportuuid): array {
@@ -159,7 +180,7 @@ final class daily_report_review_service {
         $companyuuid = self::member($companyuuid, $actor);
         $report = self::report($companyuuid, $reportuuid);
         $admin = self::is_admin($companyuuid, $actor);
-        $readall = $admin || daily_report_reviewer_service::is_manager($companyuuid, $actor);
+        $readall = self::reads_history($companyuuid, $actor, (int)$report->userid);
         $versions = self::readable_versions($companyuuid, $report, $actor, $readall);
         if ((int)$report->userid === $actor && !$readall) {
             // An ordinary author reads own report in the personal view; the card only serves a self review at the top.
@@ -220,7 +241,7 @@ final class daily_report_review_service {
     public static function has_review_access(string $companyuuid, int $actor): bool {
         global $DB;
         $companyuuid = self::member($companyuuid, $actor);
-        return self::can_read_all($companyuuid, $actor) || $DB->record_exists_select('local_kbacompany_dreportver',
+        return self::can_read_team($companyuuid, $actor) || $DB->record_exists_select('local_kbacompany_dreportver',
             'companyuuid = :c AND reviewerid = :u AND state <> :draft', ['c' => $companyuuid, 'u' => $actor, 'draft' => 'draft'])
             || $DB->record_exists('local_kbacompany_dreportcc', ['companyuuid' => $companyuuid, 'userid' => $actor]);
     }
@@ -303,6 +324,31 @@ final class daily_report_review_service {
             }
         }
         $report = self::report($companyuuid, $reportuuid);
+        // Serialize the decision and notification with explicit recipient revocation.
+        $recipient = (int)$report->userid;
+        $factory = \core\lock\lock_config::get_lock_factory('local_kbacompany');
+        $locks = [];
+        try {
+            foreach (membership_access_service::member_lock_uuids($companyuuid) as $reference) {
+                $lock = $factory->get_lock('member:' . sha1($reference . "\n" . $recipient), 10);
+                if (!$lock) {
+                    throw new \moodle_exception('dailyreports_busy', 'local_kbacompany');
+                }
+                $locks[] = $lock;
+            }
+            return self::decide_locked($companyuuid, $actor, $report, $versionuuid, $decision,
+                $rating, $comment, $requestkey);
+        } finally {
+            foreach (array_reverse($locks) as $lock) {
+                $lock->release();
+            }
+        }
+    }
+
+    private static function decide_locked(string $companyuuid, int $actor, \stdClass $report,
+            string $versionuuid, string $decision, string $rating, string $comment, string $requestkey): array {
+        global $DB;
+        $reportuuid = $report->uuid;
         $lock = self::lock($companyuuid, $report);
         try {
             $replay = $DB->get_record('local_kbacompany_dreportrev', ['companyuuid' => $companyuuid,
@@ -330,6 +376,8 @@ final class daily_report_review_service {
             } else {
                 throw new \moodle_exception('dailyreports_notpending', 'local_kbacompany');
             }
+            $notifyauthor = !$selfreview && !membership_access_service::is_revoked($companyuuid, (int)$report->userid) &&
+                daily_report_store_service::eligible_reviewer($companyuuid, (int)$report->userid, 0);
             $row = (object)['uuid' => \core\uuid::generate(), 'companyuuid' => $companyuuid, 'reportuuid' => $report->uuid,
                 'versionuuid' => $version->uuid, 'reviewerid' => $actor, 'decision' => $decision, 'rating' => $rating,
                 'comment' => $comment === '' ? null : $comment, 'supersedesuuid' => $supersedes,
@@ -350,8 +398,7 @@ final class daily_report_review_service {
         } finally {
             $lock->release();
         }
-        // A self review is the author's own decision: nobody to notify.
-        self::notify($companyuuid, $selfreview ? 0 : (int)$report->userid, 'dailyreport_decision', [$row->uuid],
+        self::notify($companyuuid, $notifyauthor ? (int)$report->userid : 0, 'dailyreport_decision', [$row->uuid],
             get_string('dailyreports_notify_decision_' . $decision, 'local_kbacompany', $report->reportday),
             daily_report_ui_service::url($companyuuid, ['day' => $report->reportday]));
         return ['uuid' => $row->uuid, 'replayed' => false];

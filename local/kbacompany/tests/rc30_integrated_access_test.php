@@ -51,6 +51,7 @@ final class rc30_integrated_access_test extends \advanced_testcase {
     }
 
     /** @dataProvider revoked_provider */
+    #[\PHPUnit\Framework\Attributes\DataProvider('revoked_provider')]
     public function test_membership_revocation_is_rechecked_without_new_session(bool $remove): void {
         global $DB;
         [$employee] = $this->fixture();

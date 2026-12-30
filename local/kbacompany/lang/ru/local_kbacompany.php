@@ -10294,3 +10294,18 @@ $string['dailyreports_due_own_notrequired'] = 'По графику компан�
 $string['dailyreports_remind_task'] = 'Ежедневные отчёты: утреннее напоминание о неотправленном отчёте';
 $string['dailyreports_remind_title'] = 'Отчёт за {$a->day} не отправлен. Сдать до {$a->due}.';
 $string['messageprovider:dailyreport_reminder'] = 'Напоминание о неотправленном ежедневном отчёте';
+// BMS nav blocks (OWN-20261202-NAV-DOC-FIN, 2026-12-02): separate Office and Finance blocks in the sidebar.
+$string['bmsworkspace_group_office'] = 'Канцелярия';
+$string['bmsworkspace_group_finance'] = 'Финансы';
+$string['officews_enabled_navhelp'] = 'Если включено, в правом меню появляется отдельный блок «Канцелярия»: обзор документов, согласований, ознакомлений и поручений, которые пользователь уже может открыть. Если выключено, нет ни страницы, ни блока меню. Данные не создаются и не изменяются.';
+$string['financews_enabled_navhelp'] = 'Когда включено, пользователи, которым уже доступна финансовая модель, видят в правом меню отдельный блок «Финансы»: обзор сценариев, центров финансовой ответственности, финансовых отчётов, бюджетов, план-факта и ресурсной обеспеченности только для чтения. Когда выключено, нет ни страницы, ни блока меню. Данные не создаются и не изменяются.';
+// Daily reports R6 (2026-11-24): team list period, employee filter and reading reports one after another.
+$string['dailyreports_team_dayto'] = 'По (необязательно)';
+$string['dailyreports_team_dayto_hint'] = 'Оставьте пустым для одного дня. Период — не больше {$a} дней.';
+$string['dailyreports_team_employee_all'] = 'Все сотрудники';
+$string['dailyreports_team_back'] = 'Назад к списку команды';
+$string['dailyreports_team_position'] = 'Отчёт {$a->index} из {$a->total}';
+$string['dailyreports_team_previous'] = 'Предыдущий отчёт';
+$string['dailyreports_team_next'] = 'Следующий отчёт';
+$string['dailyreports_team_nav'] = 'Отчёты из списка команды';
+$string['dailyreports_teamperiod'] = 'Период должен заканчиваться не раньше первого дня и длиться не больше {$a} дней. Показан первый день.';

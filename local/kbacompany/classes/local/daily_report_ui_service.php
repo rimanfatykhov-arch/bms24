@@ -26,6 +26,100 @@ final class daily_report_ui_service {
             ['data-dailyreport-status' => $status]);
     }
 
+    /** Resolve navigation from authorised server lists before a decision changes list membership. */
+    public static function after_decision(string $uuid, int $actor, string $report, string $queue,
+            int $page, string $day, array $filters): array {
+        $fallback = ['tab' => 'review', 'queue' => 'pending'];
+        try {
+            if ($queue === 'team') {
+                $team = daily_report_team_service::day($uuid, $actor, $day, ...$filters);
+                $params = self::team_params($team);
+                $sequence = array_values($team['sequence']);
+            } else {
+                $list = daily_report_review_service::queue($uuid, $actor, $queue, $page);
+                $params = ['tab' => 'review', 'queue' => $queue];
+                $sequence = array_column($list['items'], 'uuid');
+                if ($sequence && end($sequence) === $report && $page < 100000) {
+                    $more = daily_report_review_service::queue($uuid, $actor, $queue, $page + 1);
+                    if ($more['items']) {
+                        $sequence[] = $more['items'][0]->uuid;
+                        // Company and copy lists keep the decided row. In pending it disappears.
+                        if (in_array($queue, daily_report_review_service::READ_QUEUES, true)) {
+                            $page++;
+                        }
+                    }
+                }
+            }
+            $index = array_search($report, $sequence, true);
+            if ($index === false) {
+                return $fallback;
+            }
+            if (isset($sequence[$index + 1])) {
+                $next = $sequence[$index + 1];
+                daily_report_review_service::card($uuid, $actor, $next);
+                $params['report'] = $next;
+                if ($queue !== 'team') {
+                    $params['page'] = $page;
+                }
+            } else {
+                unset($params['page']);
+            }
+            return $params;
+        } catch (\moodle_exception $e) {
+            // A stale filter must never grant access to another report or prevent a valid decision.
+            return $fallback;
+        }
+    }
+
+    /** R6: the filter parameters of a team list, so that paging and report cards keep the same list. */
+    public static function team_params(array $team): array {
+        $params = ['tab' => 'review', 'queue' => 'team', 'day' => $team['day'], 'scope' => $team['scope']];
+        foreach (['unit', 'status', 'due'] as $name) {
+            if ((string)($team[$name] ?? '') !== '') {
+                $params[$name] = (string)$team[$name];
+            }
+        }
+        if (($team['dayto'] ?? $team['day']) !== $team['day']) {
+            $params['dayto'] = $team['dayto'];
+        }
+        if (!empty($team['page'])) {
+            $params['page'] = (int)$team['page'];
+        }
+        if (!empty($team['employee'])) {
+            $params['employee'] = (int)$team['employee'];
+        }
+        return $params;
+    }
+
+    /**
+     * R6: reading the sent reports of a team list one after another — position, previous and next. The links only
+     * carry the list filters; every card is opened through the per-report access check (review::card).
+     */
+    public static function team_nav(string $uuid, array $team, string $current): string {
+        $sequence = array_values($team['sequence'] ?? []);
+        $index = array_search($current, $sequence, true);
+        $back = html_writer::link(self::url($uuid, self::team_params($team)), s(self::str('team_back')),
+            ['class' => 'mr-3']);
+        if ($index === false) {
+            return html_writer::div($back, 'mb-2', ['data-dailyreport-team-nav' => '0']);
+        }
+        $params = self::team_params($team);
+        $links = $back . html_writer::span(s(self::str('team_position', (object)['index' => $index + 1,
+            'total' => count($sequence)])), 'mr-3', ['data-dailyreport-team-position' => $index + 1]);
+        if ($index > 0) {
+            $links .= html_writer::link(self::url($uuid, $params + ['report' => $sequence[$index - 1]]),
+                s(self::str('team_previous')), ['class' => 'btn btn-secondary btn-sm mr-2', 'rel' => 'prev',
+                'data-dailyreport-team-prev' => $sequence[$index - 1]]);
+        }
+        if ($index < count($sequence) - 1) {
+            $links .= html_writer::link(self::url($uuid, $params + ['report' => $sequence[$index + 1]]),
+                s(self::str('team_next')), ['class' => 'btn btn-primary btn-sm', 'rel' => 'next',
+                'data-dailyreport-team-next' => $sequence[$index + 1]]);
+        }
+        return html_writer::tag('nav', $links, ['class' => 'd-flex flex-wrap align-items-center mb-3',
+            'aria-label' => self::str('team_nav'), 'data-dailyreport-team-nav' => '1']);
+    }
+
     /** R5b due states that get a visible marker; "neutral" keeps the R4 view, "on time" needs no marker. */
     public const DUE_SHOWN = ['notrequired', 'expected', 'missed', 'late'];
 
@@ -332,7 +426,8 @@ final class daily_report_ui_service {
         foreach ($queue['items'] as $row) {
             $user = \core_user::get_user((int)$row->userid);
             $table->data[] = [
-                html_writer::link(self::url($uuid, ['tab' => 'review', 'report' => $row->uuid]), s($row->reportday)),
+                html_writer::link(self::url($uuid, ['tab' => 'review', 'report' => $row->uuid,
+                    'queue' => $queue['queue'], 'page' => $queue['page']]), s($row->reportday)),
                 s($user ? fullname($user) : '—'), (int)$row->versionno, s(userdate((int)$row->submittedat)),
                 self::status_badge((string)$row->status) . ((string)($row->reviewersource ?? '') === 'self_top' ?
                     ' ' . self::self_badge() : '')];
@@ -366,7 +461,15 @@ final class daily_report_ui_service {
             html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'queue', 'value' => 'team']) .
             $field('dailyreport-team-day', self::str('team_day'), html_writer::empty_tag('input', ['type' => 'date',
                 'id' => 'dailyreport-team-day', 'name' => 'day', 'value' => $team['day'], 'required' => 'required',
-                'max' => business_date_service::day(), 'class' => 'form-control w-auto']));
+                'max' => business_date_service::day(), 'class' => 'form-control w-auto'])) .
+            // R6: optional end of a period (up to MAX_DAYS days); empty means the one day above.
+            $field('dailyreport-team-dayto', self::str('team_dayto'), html_writer::empty_tag('input', ['type' => 'date',
+                'id' => 'dailyreport-team-dayto', 'name' => 'dayto',
+                'value' => ($team['dayto'] ?? $team['day']) !== $team['day'] ? $team['dayto'] : '',
+                'max' => business_date_service::day(), 'class' => 'form-control w-auto',
+                'aria-describedby' => 'dailyreport-team-dayto-hint'])) .
+            html_writer::span(s(self::str('team_dayto_hint', daily_report_team_service::MAX_DAYS)), 'sr-only',
+                ['id' => 'dailyreport-team-dayto-hint']);
         if (count($team['scopes']) > 1) {
             $scopes = [];
             foreach ($team['scopes'] as $scope) {
@@ -375,6 +478,14 @@ final class daily_report_ui_service {
             $form .= $field('dailyreport-team-scope', self::str('team_scope'),
                 $select('scope', 'dailyreport-team-scope', $scopes, $team['scope']));
         }
+        // R6: one employee of the listed people (the service refuses anyone else).
+        $employees = ['' => self::str('team_employee_all')];
+        foreach ($team['people'] ?? [] as $userid => $name) {
+            $employees[(string)$userid] = $name;
+        }
+        $form .= $field('dailyreport-team-employee', self::str('employee'),
+            $select('employee', 'dailyreport-team-employee', $employees,
+                !empty($team['employee']) ? (string)$team['employee'] : ''));
         $units = ['' => self::str('team_unit_all')] + $team['units'] + ['none' => self::str('team_unit_none')];
         $form .= $field('dailyreport-team-unit', self::str('team_unit'),
             $select('unit', 'dailyreport-team-unit', $units, $team['unit']));
@@ -422,8 +533,9 @@ final class daily_report_ui_service {
         }
         $table = new \html_table();
         $table->attributes['class'] = 'generaltable bms-dailyreport-team';
-        $table->head = [self::str('employee'), self::str('team_unit'), self::str('history_status'),
-            self::str('history_submitted'), self::str('team_reviewer'), ''];
+        $period = ($team['days'] ?? 1) > 1;
+        $table->head = array_merge($period ? [self::str('team_day')] : [], [self::str('employee'), self::str('team_unit'),
+            self::str('history_status'), self::str('history_submitted'), self::str('team_reviewer'), '']);
         foreach ($team['items'] as $row) {
             $state = self::status_badge($row['state']);
             if ($row['state'] === 'accepted' && $row['rating'] !== '') {
@@ -448,27 +560,29 @@ final class daily_report_ui_service {
             if ($row['submittedat'] && $due === 'neutral' && $row['late']) {
                 $submitted .= ' · ' . s(self::str('late'));
             }
-            $table->data[] = [
+            $table->data[] = array_merge($period ? [s(userdate((new \DateTimeImmutable($row['day'],
+                    \core_date::get_user_timezone_object()))->getTimestamp(), get_string('strftimedateshort', 'langconfig')))] : [], [
                 html_writer::span(s($row['name']), '', ['data-dailyreport-team-user' => (int)$row['userid'],
                     'data-dailyreport-team-state' => $row['state'], 'data-dailyreport-team-due' => $due]),
                 s($row['unit'] !== '' ? ($team['units'][$row['unit']] ?? '—') : self::str('team_unit_none')),
                 $state,
                 $submitted,
                 $reviewer,
-                $row['reportuuid'] !== '' ? html_writer::link(self::url($uuid, ['tab' => 'review', 'report' => $row['reportuuid']]),
+                $row['reportuuid'] !== '' ? html_writer::link(self::url($uuid, self::team_params($team) +
+                    ['report' => $row['reportuuid']]),
                     s(self::str('team_open')), ['aria-label' => self::str('team_open_for', $row['name'])]) : '',
-            ];
+            ]);
         }
-        $params = ['tab' => 'review', 'queue' => 'team', 'day' => $team['day'], 'scope' => $team['scope']] +
-            ($team['unit'] !== '' ? ['unit' => $team['unit']] : []) + ($team['status'] !== '' ? ['status' => $team['status']] : []) +
-            (($team['due'] ?? '') !== '' ? ['due' => $team['due']] : []);
+        $params = self::team_params($team);
+        unset($params['page']); // The pager supplies its own target page.
         return $out . html_writer::div(html_writer::table($table), 'table-responsive') .
             $OUTPUT->paging_bar($team['total'], $team['page'], daily_report_team_service::PAGE_SIZE,
                 self::url($uuid, $params), 'page');
     }
 
     /** Report card for the reviewer or the read-only administrator, with decision forms only when allowed. */
-    public static function card(string $uuid, int $actor, array $card, array $candidates): string {
+    public static function card(string $uuid, int $actor, array $card, array $candidates,
+            array $context = []): string {
         global $OUTPUT;
         $report = $card['report'];
         $out = $OUTPUT->heading(s(($card['author'] ? fullname($card['author']) : '—') . ' · ' . $report->reportday) . ' ' .
@@ -486,7 +600,8 @@ final class daily_report_ui_service {
         }
         $current = $card['versions'][0] ?? null;
         $hidden = ['tab' => 'review', 'report' => $report->uuid, 'version' => $current ? $current->uuid : ''];
-        $params = ['tab' => 'review', 'report' => $report->uuid];
+        $params = ['tab' => 'review', 'report' => $report->uuid] + $context;
+        $hidden += $context;
         if ($card['can_decide']) {
             $out .= html_writer::div(
                 self::post_form($uuid, $params, $hidden + ['action' => 'accept'],
@@ -626,7 +741,8 @@ final class daily_report_ui_service {
                 html_writer::empty_tag('input', ['type' => 'month', 'id' => 'dailyreport-summary-month', 'name' => 'month',
                     'value' => $month, 'class' => 'form-control'])) .
             self::summary_field('dailyreport-summary-scope', self::str('summary_scope'),
-                html_writer::select(['all' => self::str('summary_scope_all'), 'mine' => self::str('summary_scope_mine')],
+                html_writer::select((!empty($grid['all']) ? ['all' => self::str('summary_scope_all')] : []) +
+                    ['mine' => self::str('summary_scope_mine')],
                     'scope', $grid['scope'], false, ['id' => 'dailyreport-summary-scope', 'class' => 'custom-select'])) .
             self::summary_field('dailyreport-summary-unit', self::str('summary_unit'),
                 html_writer::select($grid['units'], 'unit', $grid['unit'], ['' => self::str('summary_unit_all')],

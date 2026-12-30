@@ -1,0 +1,71 @@
+name: BMS24 Moodle 5.3 FULL
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      level: ${{ steps.plan.outputs.profile }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$(git rev-parse --verify "$PR_BASE^{commit}")" = "$PR_BASE"
+          python3 tools/ci/classify_change.py --base "$PR_BASE" --head "$PR_HEAD" --json "$RUNNER_TEMP/plan.json"
+          jq -e --arg base "$PR_BASE" --arg head "$PR_HEAD" \
+            '.base == $base and .head == $head and (.profile == "FAST" or .profile == "STANDARD" or .profile == "FULL")' \
+            "$RUNNER_TEMP/plan.json"
+          echo "profile=$(jq -er .profile "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+      - name: Check both report contracts offline
+        if: steps.plan.outputs.profile == 'FULL'
+        run: |
+          python3 -B tools/ci/test_standard_phpunit.py
+          python3 -B -O tools/ci/test_moodle53.py
+  full:
+    needs: profile
+    if: needs.profile.outputs.level == 'FULL'
+    name: Moodle 5.3.2 / Company + Corporate / ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, percona]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run both complete suites in a disposable loopback-only network
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TREE: ${{ needs.profile.outputs.tree }}
+          DB_ENGINE: ${{ matrix.engine }}
+        run: python3 -B tools/ci/moodle53.py
+      - name: Preserve native JUnit, diagnostics and the per-engine receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: moodle53-${{ matrix.engine }}-${{ github.event.pull_request.head.sha }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/moodle53-evidence/
+          retention-days: 14
+          if-no-files-found: error

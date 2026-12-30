@@ -916,7 +916,9 @@ class ContractTest(unittest.TestCase):
                                 'draft_leak': False, 'hscroll': True},
                        'company': {'rows': [[EA, 'accepted'], [MA, 'none'], [RA, 'notsent']], 'options': ['team', 'company'],
                                    'selected': 'company', 'draft_leak': False, 'hscroll': True}},
-                   'team_open': {'link': 1, 'url_report': True, 'versions': 2, 'draft_leak': False},
+                   'team_open': {'link': 1, 'url_report': True, 'versions': 2, 'draft_leak': False,
+                                 'fallback': {k: dict(http=200, same=True, back=1, team_nav=0, draft_leak=False)
+                                              for k in ('invalid', 'blank', 'end')}},
                    'summary': {'month': day[:7], 'filters': 1, 'users_all': [EA, MA, RA], 'cell_links': 1,
                                'cell': ['accepted', 'positive'], 'draft_leak': False, 'prev_month': '2026-10',
                                'users_mine': [EA], 'scope_kept': 'mine', 'hscroll': True,
@@ -996,6 +998,14 @@ class ContractTest(unittest.TestCase):
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][1]['team_scopes']['company'].update(draft_leak=True))
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][0]['team_open'].update(url_report=False))
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][1]['team_open'].update(draft_leak=True))
+        check = 'daily_report_team_scopes_and_open'
+        for i in (0, 1):
+            fails(check, lambda o: o['cases'][i]['team_open'].pop('fallback'))
+            for k in ('invalid', 'blank', 'end'):
+                fails(check, lambda o: o['cases'][i]['team_open']['fallback'].pop(k))
+                for field, value in (('http', 404), ('same', False), ('back', 0), ('back', 2),
+                                     ('team_nav', 1), ('draft_leak', True)):
+                    fails(check, lambda o: o['cases'][i]['team_open']['fallback'][k].update({field: value}))
         fails('daily_report_team_scopes_and_open', lambda o: o['cases'][0].pop('team_scopes'))
         fails('daily_report_monthly_summary', lambda o: o['cases'][0]['summary'].update(month='2026-10'))
         fails('daily_report_monthly_summary', lambda o: o['cases'][1]['summary'].update(prev_month='2026-11'))
@@ -1799,7 +1809,7 @@ class ContractTest(unittest.TestCase):
             page = {'workspace': True, 'http': 200, 'counts': shown(ea), 'planned': copy.deepcopy(planned),
                     'active': copy.deepcopy(active), 'h1': [c.OFFICE_TITLES[lang]], 'empty': [], 'create': 0,
                     'owned_shell': shell == 'owned', 'leaked': [], 'hscroll': {'scroll': width, 'inner': width},
-                    'menu': [{'uuid': company, 'current': 'page', 'visible': True}] if shell == 'owned' else []}
+                    'menu': [{'uuid': company, 'current': 'page', 'visible': True, 'block': ['office.php']}] if shell == 'owned' else []}
             case = {'shell': shell, 'width': width, 'lang': lang, 'language_installed': True, 'page': page,
                     'browser_events': [], 'server_errors': []}
             if shell == 'owned' and width == 1440:
@@ -1839,6 +1849,9 @@ class ContractTest(unittest.TestCase):
             ('office_menu_and_planned_sections', lambda o: o['cases'][0]['page']['active'][2].update(current='page')),
             ('office_menu_and_planned_sections', lambda o: o['cases'][1]['page'].update(menu=[])),
             ('office_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(current=None)),
+            # OWN-20261202-NAV-DOC-FIN: the item must be the only link of its own block, at every width.
+            ('office_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(block=['office.php', 'documents.php'])),
+            ('office_menu_and_planned_sections', lambda o: o['cases'][1]['page']['menu'][0].pop('block')),
             ('office_sections_open_canonical_pages', lambda o: o['cases'][0]['landing'][3].update(http=403)),
             ('office_sections_open_canonical_pages', lambda o: o['cases'][0].pop('landing')),
             ('office_manager_view_and_company_isolation', lambda o: o['manager']['counts'].update(documents=1)),
@@ -1890,7 +1903,7 @@ class ContractTest(unittest.TestCase):
             page = dict(figures(ma), workspace=True, http=200, planned=copy.deepcopy(planned), active=copy.deepcopy(active),
                         h1=[c.FINANCE_TITLES[lang]], empty=[], owned_shell=shell == 'owned', leaked=[],
                         shown=['a', 'b', 'c', 'd'], hscroll={'scroll': width, 'inner': width},
-                        menu=[{'uuid': company, 'current': 'page', 'visible': True}] if shell == 'owned' else [])
+                        menu=[{'uuid': company, 'current': 'page', 'visible': True, 'block': ['finance.php']}] if shell == 'owned' else [])
             case = {'shell': shell, 'width': width, 'lang': lang, 'language_installed': True, 'page': page,
                     'browser_events': [], 'server_errors': []}
             if shell == 'owned' and width == 1440:
@@ -1933,6 +1946,9 @@ class ContractTest(unittest.TestCase):
             ('finance_menu_and_planned_sections', lambda o: o['cases'][0]['page']['active'][2].update(current='page')),
             ('finance_menu_and_planned_sections', lambda o: o['cases'][1]['page'].update(menu=[])),
             ('finance_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(current=None)),
+            # OWN-20261202-NAV-DOC-FIN: the item must be the only link of its own block, at every width.
+            ('finance_menu_and_planned_sections', lambda o: o['cases'][0]['page']['menu'][0].update(block=['finance.php', 'financial_model.php'])),
+            ('finance_menu_and_planned_sections', lambda o: o['cases'][1]['page']['menu'][0].pop('block')),
             ('finance_sections_open_canonical_pages', lambda o: o['cases'][0]['landing'][4].update(http=403)),
             ('finance_sections_open_canonical_pages', lambda o: o['cases'][0].pop('landing')),
             ('finance_gate_and_company_isolation', lambda o: o['employee'].update(workspace=True)),

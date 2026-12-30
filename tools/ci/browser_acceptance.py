@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BROWSER tier (RC31): HTTP + real Chromium acceptance on a disposable Moodle 4.1.22 site in GitHub Actions.
+"""BROWSER tier (RC31): HTTP + real Chromium acceptance on a disposable Moodle site in GitHub Actions.
 
 Installs Moodle with the candidate plugins (MariaDB service, no historical upgrades), creates synthetic companies A/B,
 serves the site with the PHP built-in server (outbound requests from the browser are blocked by the scenarios) and runs:
@@ -36,11 +36,19 @@ runner = Path(env('RUNNER_TEMP')).resolve(); root = Path(env('TEST_ROOT')).resol
 if runner not in root.parents or env('DBHOST') != '127.0.0.1':
     sys.exit('refusing non-disposable configuration')
 core = Path(env('MOODLE_ROOT')).resolve(); cand = Path(env('CANDIDATE_ROOT')).resolve()
+public = os.environ.get('BMS53_BROWSER') == '1'
+web = core
+if public:
+    from browser53 import EARLY, early_ok, layout, observe_server
+    web = layout(core, cand, root, runner)
 evidence = root / 'evidence'; logs = root / 'logs'
 for d in (evidence, logs, root / 'data'):
     d.mkdir(parents=True, exist_ok=True)
 report = {'tier': 'BROWSER', 'dbtype': os.environ.get('DBTYPE', 'mariadb'), 'timing_s': {}, 'checks': {}, 'scope': 'fresh Moodle 4.1.22 (MariaDB) + candidate plugins, '
           'PHP built-in server, Chromium; synthetic companies/users/files only'}
+if public:
+    report.update(scope='fresh Moodle 5.3.2 (%s) + Company and Corporate, synthetic data only' % report['dbtype'],
+                  servers=[], early_exits={})
 cienv = dict(os.environ, BMS_CI_BROWSER='1', EVIDENCE=str(evidence), MOODLE_ROOT=str(core))
 server = None
 
@@ -48,7 +56,12 @@ server = None
 def timed(key, fn):
     t = time.time()
     try:
-        return fn()
+        result = fn()
+        if public and key in EARLY:
+            if key in report['early_exits']:
+                raise RuntimeError('duplicate browser phase')
+            report['early_exits'][key] = result
+        return result
     finally:
         report['timing_s'][key] = round(time.time() - t, 1)
 
@@ -71,15 +84,19 @@ def load(name):
 def start_server(extra=()):
     global server
     stop_server()
-    out = open(logs / 'php-server.log', 'a')
-    server = subprocess.Popen(['php', *extra, '-S', '127.0.0.1:8080', '-t', str(core)], cwd=core, stdout=out, stderr=out,
-                              env=dict(cienv, PHP_CLI_SERVER_WORKERS='4'), start_new_session=True)
+    with open(logs / 'php-server.log', 'a') as out:
+        server = subprocess.Popen(['php', *extra, '-S', '127.0.0.1:8080', '-t', str(web)], cwd=core, stdout=out, stderr=out,
+                                  env=dict(cienv, PHP_CLI_SERVER_WORKERS='4'), start_new_session=True)
     for _ in range(60):
         try:
-            if urllib.request.urlopen('http://127.0.0.1:8080/login/index.php', timeout=5).status == 200:
-                return
+            ready = urllib.request.urlopen('http://127.0.0.1:8080/login/index.php', timeout=5).status == 200
         except Exception:
             time.sleep(1)
+            continue
+        if ready:
+            if public:
+                report['servers'].append(observe_server(web, server.pid))
+            return
     raise RuntimeError('PHP server did not start')
 
 
@@ -112,17 +129,24 @@ def php_state(phase):
 
 try:
     def install():
-        for plugin in ('kbacompany', 'kbacorporate'):
-            shutil.copytree(cand / 'local' / plugin, core / 'local' / plugin)
+        if not public:
+            for plugin in ('kbacompany', 'kbacorporate'):
+                shutil.copytree(cand / 'local' / plugin, core / 'local' / plugin)
+        dbpass = "getenv('DBPASS')" if public else repr(env('DBPASS'))
+        offline = ("$CFG->updateautocheck = false;\n$CFG->disableupdatenotifications = true;\n"
+                   "$CFG->curlsecurityblockedhosts = \"0.0.0.0/0\\n::/0\";\n") if public else ''
         cfg = ("<?php\nunset($CFG);\nglobal $CFG;\n$CFG = new stdClass();\n$CFG->dbtype = '%s';\n$CFG->dblibrary = 'native';\n"
-               "$CFG->dbhost = '127.0.0.1';\n$CFG->dbname = 'bmsci_web';\n$CFG->dbuser = %r;\n$CFG->dbpass = %r;\n$CFG->prefix = 'mdl_';\n"
+               "$CFG->dbhost = '127.0.0.1';\n$CFG->dbname = 'bmsci_web';\n$CFG->dbuser = %r;\n$CFG->dbpass = %s;\n$CFG->prefix = 'mdl_';\n"
                "$CFG->dboptions = ['dbpersist' => false, 'dbport' => %d, 'dbsocket' => '', 'dbcollation' => 'utf8mb4_unicode_ci'];\n"
                "$CFG->wwwroot = 'http://127.0.0.1:8080';\n$CFG->dataroot = %r;\n$CFG->admin = 'admin';\n$CFG->directorypermissions = 02777;\n"
                "$CFG->noemailever = true;\n$CFG->passwordpolicy = 0;\n$CFG->debugdisplay = 0;\n$CFG->cronclionly = true;\n"
-               "require_once(__DIR__ . '/lib/setup.php');\n") % (os.environ.get('DBTYPE', 'mariadb'), env('DBUSER'), env('DBPASS'), int(env('DBPORT')), str(root / 'data'))
-        (core / 'config.php').write_text(cfg.replace("'", "'"))
-        subprocess.run(['mysql', '-h127.0.0.1', '-P' + env('DBPORT'), '-u' + env('DBUSER'), '-p' + env('DBPASS'), '-e',
-                        'CREATE DATABASE bmsci_web CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'], check=True)
+               "%srequire_once(__DIR__ . '/lib/setup.php');\n") % (os.environ.get('DBTYPE', 'mariadb'), env('DBUSER'), dbpass,
+                                                                  int(env('DBPORT')), str(root / 'data'), offline)
+        (core / 'config.php').write_text(cfg)
+        # The isolated 5.3 service has already provisioned and checked the empty database.
+        if not public:
+            subprocess.run(['mysql', '-h127.0.0.1', '-P' + env('DBPORT'), '-u' + env('DBUSER'), '-p' + env('DBPASS'), '-e',
+                            'CREATE DATABASE bmsci_web CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'], check=True)
         return run(['php', 'admin/cli/install_database.php', '--agree-license', '--adminuser=admin',
                     '--adminpass=' + secrets.token_hex(16) + 'Aa1!', '--adminemail=ci@example.invalid',
                     '--fullname=BMS CI browser', '--shortname=BMSCIB', '--lang=en'], 'install.log', timeout=1200)
@@ -139,6 +163,8 @@ try:
     # ---- every verdict below comes from contract.py (fail closed; same result under python -O)
     def record(results):
         for name, r in results.items():
+            if public and name in report['checks']:
+                raise RuntimeError('duplicate browser observation')
             report['checks'][name] = r
             print('%-52s %s %s' % (name, r['status'], r.get('reason', '')), flush=True)
 
@@ -204,6 +230,8 @@ report['required_checks'] = expected
 for k in expected:
     report['checks'].setdefault(k, {'status': 'NOT RUN'})
 report['status'] = 'PASS' if all(report['checks'][k]['status'] == 'PASS' for k in expected) else 'FAIL'
+if public and not early_ok(report['early_exits']):
+    report['status'] = 'FAIL'
 (root / 'browser-report.json').write_text(json.dumps(report, indent=1, ensure_ascii=False))
 print('BROWSER', report['status'])
 sys.exit(0 if report['status'] == 'PASS' else 1)

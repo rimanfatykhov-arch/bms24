@@ -225,16 +225,18 @@ final class daily_report_reviewer_service_test extends \advanced_testcase {
         });
     }
 
-    public function test_manager_reads_whole_company_read_only(): void {
+    public function test_line_manager_reads_only_own_branch(): void {
         $f = $this->fixture(); $head = (int)$f['head']->id; $other = (int)$f['other']->id;
         $sent = $this->submit($f, $f['employee']);
-        // OTHER's manager is not in the employee's line but is a manager: reads, never decides.
         $this->setUser($f['other']);
         $this->assertTrue(review::has_review_access($f['company'], $other));
-        $this->assertContains('company', review::queues($f['company'], $other));
-        $this->assertSame([$sent['reportuuid']], array_column(review::queue($f['company'], $other, 'company')['items'], 'uuid'));
-        $card = review::card($f['company'], $other, $sent['reportuuid']);
-        $this->assertFalse($card['can_decide']); $this->assertTrue($card['manager']);
+        $this->assertNotContains('company', review::queues($f['company'], $other));
+        $this->error('dailyreports_notavailable', function() use ($f, $other) {
+            review::queue($f['company'], $other, 'company');
+        });
+        $this->error('dailyreports_notavailable', function() use ($f, $other, $sent) {
+            review::card($f['company'], $other, $sent['reportuuid']);
+        });
         $this->error('dailyreports_notreviewer', function() use ($f, $other, $sent) {
             review::decide($f['company'], $other, $sent['reportuuid'], $sent['versionuuid'], 'accepted', 'positive', '',
                 $this->key());

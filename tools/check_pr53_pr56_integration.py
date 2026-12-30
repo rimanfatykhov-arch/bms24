@@ -166,6 +166,10 @@ def check(root=ROOT):
     # See docs/reconcile/RC33_PR1_COMMUNICATION_WRITE_GATE.md.
     reviewed_followup['local/kbacompany/classes/local/communication_service.php'] = 'cefbe4a727ea29be908988739db76b265049a63bf3ba02236fb5437a11e24b89'
     reviewed_followup['local/kbacompany/classes/local/employee_service.php'] = '80a5502f410dd618dc1b64988a7824343960145d3276a7d8e89e8cd0db5f48be'
+    # BMS nav blocks (OWN-20261202-NAV-DOC-FIN): separate Office and Finance sidebar blocks; append after R5c (main 79456ed).
+    # R6 follows the deployed NAV block. See docs/reconcile/daily-reports-r6-source-preservation.json.
+    reviewed_followup['local/kbacompany/lang/en/local_kbacompany.php'] = 'ba776398ca7a133f806a3cfd46bfdcd52e7cb7f54e45ea969d5f5eafbf879b85'
+    reviewed_followup['local/kbacompany/lang/ru/local_kbacompany.php'] = '57d432331196b98eb5970101dd14acb3c33aaa9a4836e23978306fc3a36cf850'
     for row in plan['rows']:
         path=root/row['path']
         if not path.is_file() or path.is_symlink():
